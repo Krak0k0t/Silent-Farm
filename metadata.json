@@ -1,0 +1,6 @@
+{
+  "name": "Silent Farm",
+  "description": "A 3D cozy horror farm and knitting adventure in Quiet Meadow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

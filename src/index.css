@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-body: 'Merriweather', Georgia, serif;
+  --panel-bg: rgba(18, 16, 28, 0.88);
+  --panel-border: rgba(201, 165, 92, 0.42);
+  --panel-border-strong: rgba(226, 188, 110, 0.72);
+  --gold-accent: #d9a952;
+  --gold-bright: #f4d28b;
+  --text-primary: #f5efe6;
+  --text-muted: #b8b0a6;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #131120;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dark Fantasy Carved Stone + Gold Frame Surface (zero backdrop-filter over WebGL) */
+.df-panel {
+  background: linear-gradient(180deg, rgba(25, 22, 38, 0.94) 0%, rgba(15, 13, 24, 0.96) 100%);
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    0 12px 36px rgba(4, 3, 10, 0.65),
+    inset 0 1px 0 rgba(244, 210, 139, 0.14);
+}
+
+.df-panel-soft {
+  background: rgba(18, 16, 28, 0.86);
+  border: 1px solid rgba(201, 165, 92, 0.34);
+  box-shadow: 0 8px 24px rgba(4, 3, 10, 0.55);
+}
+
+.df-btn {
+  font-family: var(--font-display);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.df-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--panel-border-strong);
+  box-shadow: 0 4px 16px rgba(217, 169, 82, 0.22);
+}
+
+.df-btn:active:not(:disabled) {
+  transform: translateY(0px) scale(0.98);
+}
+
+.df-btn-primary {
+  background: linear-gradient(180deg, #c6913d 0%, #986923 100%);
+  border: 1px solid #f0cd84;
+  color: #16110a;
+  font-weight: 700;
+  box-shadow:
+    0 6px 20px rgba(198, 145, 61, 0.35),
+    inset 0 1px 0 rgba(255, 242, 204, 0.45);
+}
+
+.df-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #d7a34d 0%, #aa772b 100%);
+  box-shadow:
+    0 8px 24px rgba(217, 169, 82, 0.48),
+    inset 0 1px 0 rgba(255, 242, 204, 0.6);
+}
+
+/* Custom gold themed cursor on desktop */
+.themed-cursor {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L19 12 L11.5 14 L8 21 Z' fill='%23f4d28b' stroke='%231e160c' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 3 2, auto;
+}
+
+/* Subtle custom scrollbars for modals */
+.df-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.df-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 13, 24, 0.6);
+}
+.df-scroll::-webkit-scrollbar-thumb {
+  background: rgba(201, 165, 92, 0.45);
+  border-radius: 3px;
+}
