@@ -1,23 +1,17 @@
-import React from 'react';
-import { BookOpen, Maximize2, Minimize2, Settings, Play } from 'lucide-react';
-import { Difficulty, GraphicsQuality, LanguageCode, SaveProgress } from '../game/types';
+import React, { useEffect, useState } from 'react';
+import { Maximize2, Minimize2, Play, Settings, Volume2, VolumeX } from 'lucide-react';
+import { LanguageCode } from '../game/types';
 import { LANGUAGES, UIStrings } from '../game/localization';
 import { audioEngine } from '../audio/AudioEngine';
-import { AudioMiniPlayer } from './AudioMiniPlayer';
 
 interface TitleScreenProps {
   strings: UIStrings;
   language: LanguageCode;
-  difficulty: Difficulty;
-  graphics: GraphicsQuality;
-  saveProgress: SaveProgress;
   isFullscreen: boolean;
+  activeRunDay?: number | null;
   onChangeLanguage: (lang: LanguageCode) => void;
-  onChangeDifficulty: (d: Difficulty) => void;
-  onChangeGraphics: (g: GraphicsQuality) => void;
   onStartNewGame: () => void;
-  onContinueGame: () => void;
-  onOpenChapters: () => void;
+  onStartFreshGame?: () => void;
   onOpenSettings: () => void;
   onToggleFullscreen: () => void;
 }
@@ -25,233 +19,144 @@ interface TitleScreenProps {
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   strings,
   language,
-  difficulty,
-  graphics,
-  saveProgress,
   isFullscreen,
+  activeRunDay = null,
   onChangeLanguage,
-  onChangeDifficulty,
-  onChangeGraphics,
   onStartNewGame,
-  onContinueGame,
-  onOpenChapters,
+  onStartFreshGame,
   onOpenSettings,
   onToggleFullscreen,
 }) => {
-  const hasContinue = saveProgress.unlockedChapters.length > 1 || saveProgress.completedChapters.length > 0;
+  const [audioState, setAudioState] = useState(() => audioEngine.getState());
 
-  const difficultyStyles: Record<Difficulty, string> = {
-    story: 'bg-emerald-900/60 border-emerald-400/70 text-emerald-100',
-    classic: 'bg-amber-900/65 border-amber-400/80 text-amber-100',
-    dread: 'bg-rose-950/75 border-rose-400/75 text-rose-100',
-  };
+  useEffect(() => {
+    return audioEngine.subscribe(() => setAudioState(audioEngine.getState()));
+  }, []);
+
+  const hasSavedRun = typeof activeRunDay === 'number' && activeRunDay >= 1;
+  const primaryLabel = hasSavedRun
+    ? `${strings.continueGame} · ${strings.dayLabel} ${activeRunDay}`
+    : strings.newGame;
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-8">
-      {/* Top Bar: Audio Mini-Player, Language Switcher, Fullscreen */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
-        <AudioMiniPlayer strings={strings} />
+      {/* Top-Right Corner: Minimalist Brass Stamp Buttons (Language, Sound, Settings, Fullscreen) */}
+      <div className="flex items-center justify-end gap-2 pointer-events-auto">
+        <select
+          aria-label={strings.languageLabel}
+          value={language}
+          onChange={(e) => {
+            audioEngine.playUiClick();
+            onChangeLanguage(e.target.value as LanguageCode);
+          }}
+          className="cozy-parchment rounded-full px-3 py-1.5 font-hand text-sm sm:text-base font-bold text-[#3d2b1f] focus:outline-none cursor-pointer"
+        >
+          {LANGUAGES.map((l) => (
+            <option key={l.code} value={l.code} className="bg-[#f6ecd7] text-[#3d2b1f]">
+              {l.label}
+            </option>
+          ))}
+        </select>
 
-        <div className="flex items-center gap-2">
-          <select
-            aria-label={strings.languageLabel}
-            value={language}
-            onChange={(e) => {
-              audioEngine.playUiClick();
-              onChangeLanguage(e.target.value as LanguageCode);
-            }}
-            className="df-panel-soft rounded-lg px-3 py-2 text-xs text-amber-100 border border-amber-300/35 focus:outline-none focus:border-amber-300"
-          >
-            {LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code} className="bg-[#181526] text-amber-50">
-                {l.label}
-              </option>
-            ))}
-          </select>
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.playUiClick();
+            audioEngine.setMuted(!audioState.isMuted);
+          }}
+          className="cozy-brass-btn w-9 h-9 rounded-full flex items-center justify-center"
+          aria-label={strings.soundLabel}
+          title={strings.soundLabel}
+        >
+          {audioState.isMuted ? (
+            <VolumeX className="w-4 h-4" />
+          ) : (
+            <Volume2 className="w-4 h-4" />
+          )}
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playUiClick();
-              onOpenSettings();
-            }}
-            className="df-panel-soft df-btn rounded-lg px-3 py-2 text-xs text-amber-100 flex items-center gap-1.5 whitespace-nowrap"
-            aria-label={strings.settings}
-          >
-            <Settings className="w-3.5 h-3.5 text-amber-300" />
-            <span className="hidden sm:inline">{strings.settings}</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.playUiClick();
+            onOpenSettings();
+          }}
+          className="cozy-brass-btn w-9 h-9 rounded-full flex items-center justify-center"
+          aria-label={strings.settings}
+          title={strings.settings}
+        >
+          <Settings className="w-4 h-4" />
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playUiClick();
-              onToggleFullscreen();
-            }}
-            className="df-panel-soft df-btn rounded-lg px-3 py-2 text-xs text-amber-100 flex items-center gap-1.5 whitespace-nowrap"
-            aria-label={isFullscreen ? strings.exitFullscreen : strings.fullscreen}
-          >
-            {isFullscreen ? (
-              <Minimize2 className="w-3.5 h-3.5 text-amber-300" />
-            ) : (
-              <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.playUiClick();
+            onToggleFullscreen();
+          }}
+          className="cozy-brass-btn w-9 h-9 rounded-full flex items-center justify-center"
+          aria-label={isFullscreen ? strings.exitFullscreen : strings.fullscreen}
+          title={isFullscreen ? strings.exitFullscreen : strings.fullscreen}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="w-4 h-4" />
+          ) : (
+            <Maximize2 className="w-4 h-4" />
+          )}
+        </button>
       </div>
 
-      {/* Left-Aligned Title Lockup & Menu Actions (leaving 3D Garr centerpiece unobstructed) */}
-      <div className="my-auto max-w-md pointer-events-auto">
-        <div className="df-panel rounded-xl p-6 sm:p-7 space-y-5">
-          {/* Custom Inline SVG Title Emblem */}
-          <div className="flex items-center gap-3.5">
-            <svg
-              viewBox="0 0 64 64"
-              className="w-12 h-12 shrink-0"
-              aria-hidden="true"
+      {/* Pure Diegetic Title & Carved Wooden CTA over Open 3D Meadow */}
+      <div className="my-auto max-w-sm pointer-events-auto flex flex-col items-start gap-4 pl-1 sm:pl-4">
+        <div className="space-y-1">
+          <h1
+            className="font-display text-5xl sm:text-6xl font-bold tracking-wide text-[#fbf4e4] leading-none"
+            style={{
+              textShadow:
+                '0 2px 10px rgba(48, 32, 18, 0.55), 0 1px 0 rgba(61, 43, 31, 0.85)',
+            }}
+          >
+            {strings.gameTitle}
+          </h1>
+          <p
+            className="font-hand text-sm text-[#fbf4e4]/80 tracking-wide pl-0.5"
+            style={{ textShadow: '0 1px 6px rgba(40, 26, 15, 0.85), 0 0 2px rgba(40, 26, 15, 0.7)' }}
+          >
+            {strings.gameSubtitle}
+          </p>
+        </div>
+
+        <div className="flex flex-col items-start gap-2.5">
+          <button
+            type="button"
+            data-start="true"
+            onClick={() => {
+              audioEngine.playStartChime();
+              onStartNewGame();
+            }}
+            className="cozy-wood-btn rounded-xl py-3 px-7 text-base sm:text-lg tracking-wider flex items-center gap-2.5 whitespace-nowrap cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>{primaryLabel}</span>
+          </button>
+
+          {hasSavedRun && onStartFreshGame && (
+            <button
+              type="button"
+              data-testid="fresh-game-btn"
+              onClick={() => {
+                audioEngine.playStartChime();
+                onStartFreshGame();
+              }}
+              className="cozy-parchment rounded-lg px-4 py-1.5 font-hand text-base font-bold text-[#3d2b1f] hover:bg-[#fcf5e6] transition-colors cursor-pointer shadow-sm"
             >
-              <circle cx="32" cy="32" r="29" fill="#1e1930" stroke="#d9a952" strokeWidth="2" />
-              <path
-                d="M14 38 Q32 16 50 38 Q32 52 14 38 Z"
-                fill="#f5efe6"
-                stroke="#c9a55c"
-                strokeWidth="1.8"
-              />
-              <circle cx="32" cy="35" r="7.5" fill="#9c4255" />
-              <circle cx="32" cy="35" r="3.4" fill="#120c18" />
-              <path d="M32 9 L35 17 L29 17 Z" fill="#f0c878" />
-            </svg>
-            <div>
-              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-amber-100 leading-tight">
-                {strings.gameTitle}
-              </h1>
-              <p className="text-xs sm:text-sm text-amber-200/75 mt-1">{strings.gameSubtitle}</p>
-            </div>
-          </div>
-
-          {/* Primary Menu Buttons (<= 3 main actions) */}
-          <div className="flex flex-col gap-2.5">
-            {hasContinue ? (
-              <button
-                type="button"
-                data-start="true"
-                onClick={() => {
-                  audioEngine.playStartChime();
-                  onContinueGame();
-                }}
-                className="df-btn df-btn-primary rounded-lg py-3 px-5 text-sm tracking-wider flex items-center justify-center gap-2 whitespace-nowrap"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                {strings.continueGame}
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-start="true"
-                onClick={() => {
-                  audioEngine.playStartChime();
-                  onStartNewGame();
-                }}
-                className="df-btn df-btn-primary rounded-lg py-3 px-5 text-sm tracking-wider flex items-center justify-center gap-2 whitespace-nowrap"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                {strings.newGame}
-              </button>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5">
-              {hasContinue && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playStartChime();
-                    onStartNewGame();
-                  }}
-                  className="df-btn rounded-lg py-2.5 px-3 text-xs border border-amber-300/35 bg-amber-950/35 text-amber-100 whitespace-nowrap"
-                >
-                  {strings.newGame}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  onOpenChapters();
-                }}
-                className={`df-btn rounded-lg py-2.5 px-3 text-xs border border-amber-300/35 bg-amber-950/35 text-amber-100 flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                  hasContinue ? '' : 'col-span-2'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 text-amber-300" />
-                {strings.chapterSelect}
-              </button>
-            </div>
-          </div>
-
-          {/* Difficulty Selector with Smooth Color Tween */}
-          <div className="space-y-1.5 pt-1 border-t border-amber-200/15">
-            <div className="text-[11px] text-amber-200/75 font-display tracking-wider">
-              {strings.difficultyLabel}
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['story', 'classic', 'dread'] as Difficulty[]).map((d) => {
-                const active = difficulty === d;
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playUiClick();
-                      onChangeDifficulty(d);
-                    }}
-                    className={`rounded-md py-1.5 px-2 text-xs font-display border transition-colors duration-300 whitespace-nowrap ${
-                      active
-                        ? difficultyStyles[d]
-                        : 'border-amber-200/15 bg-black/25 text-amber-100/65 hover:text-amber-100'
-                    }`}
-                  >
-                    {strings.difficulties[d]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 4-Level Graphics Preset Selector */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] text-amber-200/75 font-display tracking-wider">
-              {strings.graphicsLabel}
-            </div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((g) => {
-                const active = graphics === g;
-                return (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playUiClick();
-                      onChangeGraphics(g);
-                    }}
-                    className={`rounded-md py-1.5 px-1.5 text-xs font-display border transition-colors duration-200 whitespace-nowrap ${
-                      active
-                        ? 'bg-amber-500/25 border-amber-300 text-amber-100'
-                        : 'border-amber-200/15 bg-black/25 text-amber-100/60 hover:text-amber-100'
-                    }`}
-                  >
-                    {strings.graphics[g]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+              {strings.newGame}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Bottom Safe-Margin Flat Control Hint */}
-      <div className="mx-auto px-4 py-1.5 rounded-lg bg-[#100e1a]/78 border border-amber-200/15 text-center text-xs text-amber-100/90 tracking-wide">
-        {strings.controlsHint}
-      </div>
+      <div className="h-4" />
     </div>
   );
 };

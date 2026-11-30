@@ -62,6 +62,13 @@ export interface UIStrings {
   knitEvening: string;
   leaveBusStop: string;
   close: string;
+  nextLabel: string;
+  backLabel: string;
+  creditsLabel: string;
+  chorePlotsLabel: string;
+  choreHensLabel: string;
+  chorePondLabel: string;
+  omenLabel: string;
   confirmChapterTitle: string;
   confirmChapterBody: string;
   confirmYes: string;
@@ -75,6 +82,18 @@ export interface UIStrings {
   pressKeyToBind: string;
   resetDefaults: string;
   audioPlayer: string;
+  carouselMode: string;
+  singleTrackMode: string;
+  trackListLabel: string;
+  radialMenuLabel: string;
+  interactAction: string;
+  jumpAction: string;
+  reducedShakeLabel: string;
+  uiScaleLabel: string;
+  highContrastLabel: string;
+  dreadTestLabel: string;
+  dreadAutoLabel: string;
+  soundLabel: string;
   musicVolume: string;
   ambientVolume: string;
   eveningTitle: string;
@@ -131,6 +150,13 @@ const EN: UIStrings = {
   knitEvening: 'Evening & Knit',
   leaveBusStop: 'Bus Stop',
   close: 'Close',
+  nextLabel: 'Next',
+  backLabel: 'Back',
+  creditsLabel: 'Meadow Credits & Epilogue',
+  chorePlotsLabel: 'Beds',
+  choreHensLabel: 'Hens',
+  chorePondLabel: 'Pond',
+  omenLabel: 'Meadow Whisper',
   confirmChapterTitle: 'Leave Current Chapter?',
   confirmChapterBody: 'Current unsaved progress in this chapter will be lost. Open Chapter Select?',
   confirmYes: 'Go to Chapters',
@@ -143,7 +169,19 @@ const EN: UIStrings = {
   keyBindings: 'Controls & Rebinding',
   pressKeyToBind: 'Press any key or mouse button...',
   resetDefaults: 'Reset Defaults',
-  audioPlayer: 'Meadow Radio',
+  audioPlayer: 'Meadow Gramophone',
+  carouselMode: 'Carousel',
+  singleTrackMode: 'Repeat',
+  trackListLabel: 'Records',
+  radialMenuLabel: 'Chores Wheel',
+  interactAction: 'Use',
+  jumpAction: 'Jump',
+  reducedShakeLabel: 'Calm Camera',
+  uiScaleLabel: 'UI Scale',
+  highContrastLabel: 'High Contrast',
+  dreadTestLabel: 'Dread Test (Shadows)',
+  dreadAutoLabel: 'Auto',
+  soundLabel: 'Sound',
   musicVolume: 'Music',
   ambientVolume: 'Ambient',
   eveningTitle: 'Evening by the Hearth',
@@ -231,6 +269,13 @@ const RU: UIStrings = {
   knitEvening: 'Вечер и вязание',
   leaveBusStop: 'Автовокзал',
   close: 'Закрыть',
+  nextLabel: 'Дальше',
+  backLabel: 'Назад',
+  creditsLabel: 'Титры Поляны и эпилог',
+  chorePlotsLabel: 'Грядки',
+  choreHensLabel: 'Куры',
+  chorePondLabel: 'Пруд',
+  omenLabel: 'Шёпот поляны',
   confirmChapterTitle: 'Перейти к выбору главы?',
   confirmChapterBody: 'Текущий прогресс в этой главе будет потерян. Перейти к выбору главы?',
   confirmYes: 'К главам',
@@ -243,7 +288,19 @@ const RU: UIStrings = {
   keyBindings: 'Клавиши и мышь',
   pressKeyToBind: 'Нажмите клавишу или кнопку мыши...',
   resetDefaults: 'Сбросить',
-  audioPlayer: 'Радио Поляны',
+  audioPlayer: 'Граммофон Поляны',
+  carouselMode: 'Карусель',
+  singleTrackMode: 'Повтор',
+  trackListLabel: 'Пластинки',
+  radialMenuLabel: 'Колесо дел',
+  interactAction: 'Действие',
+  jumpAction: 'Прыжок',
+  reducedShakeLabel: 'Спокойная камера',
+  uiScaleLabel: 'Масштаб HUD',
+  highContrastLabel: 'Высокий контраст',
+  dreadTestLabel: 'Тест страха (Тени)',
+  dreadAutoLabel: 'Авто',
+  soundLabel: 'Звук',
   musicVolume: 'Музыка',
   ambientVolume: 'Эмбиент',
   eveningTitle: 'Вечер у очага',
@@ -316,6 +373,9 @@ const PARTIAL_TRANSLATIONS: Record<LanguageCode, Partial<UIStrings>> = {
     harvestAction: 'Зібрати',
     fishAction: 'Риболовля',
     knitEvening: 'Вечір і в’язання',
+    close: 'Закрити',
+    nextLabel: 'Далі',
+    backLabel: 'Назад',
     difficulties: { story: 'Пастель', classic: 'Класика', dread: 'Глибина' },
     graphics: { low: 'Низька', medium: 'Середня', high: 'Висока', ultra: 'Ультра' },
   },

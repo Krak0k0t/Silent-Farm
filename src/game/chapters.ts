@@ -1,4 +1,5 @@
 import { ActiveDialogue, LanguageCode } from './types';
+import pukhlyaDialogues from './pukhlyaDialogues.json';
 
 export interface DayScript {
   day: number;
@@ -324,7 +325,11 @@ export function buildDialogueForSpeaker(
     toothCaught?: boolean;
     day12Resolved?: boolean;
     milaTalkCount?: number;
+    pukhlyaTalkCount?: number;
     dread?: number;
+    chickensFed?: boolean;
+    isNight?: boolean;
+    beesCirclingPlayer?: boolean;
   }
 ): ActiveDialogue {
   const script = getDayScript(day);
@@ -399,7 +404,9 @@ export function buildDialogueForSpeaker(
   }
 
   if (speaker === 'pukhlya') {
-    const line =
+    const talkIdx = extra?.pukhlyaTalkCount ?? 0;
+    const isLockedSignOrWindow = day === 15 || day === 17;
+    const baseLine =
       day === 12 && extra?.day12Resolved
         ? ru
           ? 'Хорошая грядка. Дорогая грядка. Береги её. Она тебя уже, как, запомнила? А. Неважно. Пчёлы рады.'
@@ -407,6 +414,32 @@ export function buildDialogueForSpeaker(
         : ru
           ? script.pukhlyaLineRu
           : script.pukhlyaLineEn;
+
+    const lines: string[] = [];
+    let beeEchoText: string | undefined;
+
+    if (!isLockedSignOrWindow && talkIdx > 0) {
+      const pool = pukhlyaDialogues.idleQuotes;
+      const picked = pool[(talkIdx - 1) % pool.length];
+      lines.push(ru ? picked.ru : picked.en);
+      beeEchoText = ru ? picked.beeEchoRu : picked.beeEchoEn;
+    } else {
+      lines.push(baseLine);
+      beeEchoText = baseLine;
+    }
+
+    if (!isLockedSignOrWindow) {
+      if (extra?.beesCirclingPlayer) {
+        lines.push(ru ? pukhlyaDialogues.contextNotes.beesCircling.ru : pukhlyaDialogues.contextNotes.beesCircling.en);
+      } else if (extra?.isNight) {
+        lines.push(ru ? pukhlyaDialogues.contextNotes.night.ru : pukhlyaDialogues.contextNotes.night.en);
+      } else if (extra?.toothCaught && day >= 10) {
+        lines.push(ru ? pukhlyaDialogues.contextNotes.toothCaught.ru : pukhlyaDialogues.contextNotes.toothCaught.en);
+      } else if (extra?.chickensFed === false && talkIdx === 0 && day >= 2) {
+        lines.push(ru ? pukhlyaDialogues.contextNotes.chickensUnfed.ru : pukhlyaDialogues.contextNotes.chickensUnfed.en);
+      }
+    }
+
     return {
       speakerId: 'pukhlya',
       speakerName:
@@ -421,7 +454,8 @@ export function buildDialogueForSpeaker(
             : ru
               ? 'Дед Пухля'
               : 'Elder Pukhlya',
-      lines: [line],
+      lines,
+      beeEchoText,
     };
   }
 

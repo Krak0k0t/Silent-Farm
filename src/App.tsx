@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   advanceToNextDay,
+  clearActiveRunState,
   computeDread,
   createStateForChapter,
   fishInPond,
@@ -8,6 +9,7 @@ import {
   harvestPlot,
   interactWithChickens,
   knitSweaterRow,
+  loadActiveRunState,
   loadSaveProgress,
   mergeSaveProgress,
   openDiary,
@@ -18,9 +20,21 @@ import {
   resolveDay14PondBlink,
   resolveDay20EyeChoice,
   resolveEnding,
+  saveActiveRunState,
   waterPlot,
 } from './game/gameLogic';
 import { buildDialogueForSpeaker, getDayScript, isRussianFamily } from './game/chapters';
+import {
+  enterInteriorState,
+  getBusStopDetails,
+  getGreenhouseNightMessage,
+  getInteriorSceneData,
+  getMailboxDetails,
+  inspectInteriorItem,
+  isGreenhouseNightLocked,
+  isInteriorExitOpen,
+  sendLetterToRo,
+} from './game/interiors';
 import { getStrings, isRtlLanguage } from './game/localization';
 import {
   ActiveDialogue,
@@ -30,15 +44,21 @@ import {
   GameScreenState,
   GameSimulationState,
   GraphicsQuality,
+  HudPatternId,
   InteractionTargetKind,
+  InteriorId,
   KeyBindings,
   LanguageCode,
+  MinimapDot,
   SaveProgress,
+  WorldPromptData,
 } from './game/types';
 import { audioEngine } from './audio/AudioEngine';
 import { mountSilentFarmScene, SceneCallbacks, SceneExternalBridge } from './scene/SilentFarmScene';
+import { useDeviceType } from './hooks/useDeviceType';
 import { TitleScreen } from './components/TitleScreen';
 import { GameHUD } from './components/GameHUD';
+import { InteriorOverlay } from './components/InteriorOverlay';
 import {
   ChapterSelectModal,
   DialogueModal,
@@ -56,6 +76,9 @@ interface SavedPrefs {
   graphics: GraphicsQuality;
   difficulty: Difficulty;
   bindings: KeyBindings;
+  reducedShake: boolean;
+  uiScale: number;
+  highContrast: boolean;
 }
 
 function loadPrefs(): SavedPrefs {
@@ -67,14 +90,21 @@ function loadPrefs(): SavedPrefs {
         graphics: 'high',
         difficulty: 'classic',
         bindings: DEFAULT_KEY_BINDINGS,
+        reducedShake: false,
+        uiScale: 1,
+        highContrast: false,
       };
     }
     const p = JSON.parse(raw) as Partial<SavedPrefs>;
+    const rawScale = typeof p.uiScale === 'number' && Number.isFinite(p.uiScale) ? p.uiScale : 1;
     return {
       language: p.language ?? 'en',
       graphics: p.graphics ?? 'high',
       difficulty: p.difficulty ?? 'classic',
       bindings: { ...DEFAULT_KEY_BINDINGS, ...(p.bindings ?? {}) },
+      reducedShake: Boolean(p.reducedShake),
+      uiScale: Math.max(0.8, Math.min(1.5, rawScale)),
+      highContrast: Boolean(p.highContrast),
     };
   } catch {
     return {
@@ -82,21 +112,46 @@ function loadPrefs(): SavedPrefs {
       graphics: 'high',
       difficulty: 'classic',
       bindings: DEFAULT_KEY_BINDINGS,
+      reducedShake: false,
+      uiScale: 1,
+      highContrast: false,
     };
   }
 }
 
 export default function App() {
+  const { isMobile } = useDeviceType();
   const initialPrefs = useMemo(() => loadPrefs(), []);
   const [language, setLanguage] = useState<LanguageCode>(initialPrefs.language);
   const [graphics, setGraphics] = useState<GraphicsQuality>(initialPrefs.graphics);
   const [difficulty, setDifficulty] = useState<Difficulty>(initialPrefs.difficulty);
   const [bindings, setBindings] = useState<KeyBindings>(initialPrefs.bindings);
+  const [reducedShake, setReducedShake] = useState<boolean>(initialPrefs.reducedShake);
+  const [uiScale, setUiScale] = useState<number>(initialPrefs.uiScale);
+  const [highContrast, setHighContrast] = useState<boolean>(initialPrefs.highContrast);
+
+  const hasUrlOverride = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return Boolean(params.get('day') || params.get('ending') || params.get('interior'));
+  }, []);
 
   const [saveProgress, setSaveProgress] = useState<SaveProgress>(() => loadSaveProgress());
+  const [savedActiveRunDay, setSavedActiveRunDay] = useState<number | null>(() => {
+    if (hasUrlOverride) return null;
+    const saved = loadActiveRunState();
+    return saved && !saved.ending ? saved.day : null;
+  });
   const [screenState, setScreenState] = useState<GameScreenState>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('autostart') === '1' ? 'playing' : 'title';
+    const reqEnding = params.get('ending');
+    const reqInterior = params.get('interior');
+    if (params.get('autostart') === '1') {
+      if ((reqEnding === 'harvest' || reqEnding === 'sweater' || reqEnding === 'seventh') && !reqInterior) {
+        return 'gameover';
+      }
+      return 'playing';
+    }
+    return 'title';
   });
   const [sim, setSim] = useState<GameSimulationState>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -142,6 +197,12 @@ export default function App() {
       const sN = createStateForChapter('ch_1', initialPrefs.difficulty, 'Garr', loadSaveProgress().artifacts);
       return { ...sN, day: reqDay };
     }
+    if (!hasUrlOverride) {
+      const savedRun = loadActiveRunState();
+      if (savedRun && !savedRun.ending) {
+        return savedRun;
+      }
+    }
     return createStateForChapter('ch_1', initialPrefs.difficulty, 'Garr', loadSaveProgress().artifacts);
   });
 
@@ -152,11 +213,24 @@ export default function App() {
   const [showChapters, setShowChapters] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
+  const [selectedPattern, setSelectedPattern] = useState<HudPatternId>('triangle');
+  const [worldPrompt, setWorldPrompt] = useState<WorldPromptData>({
+    visible: false,
+    screenX: 0,
+    screenY: 0,
+    label: '',
+  });
+  const [minimapDots, setMinimapDots] = useState<MinimapDot[]>([]);
   const [dayBanner, setDayBanner] = useState<string | null>(null);
   const [dayBannerDrying, setDayBannerDrying] = useState(false);
   const [day12WaveReady, setDay12WaveReady] = useState(false);
   const [curtainDown, setCurtainDown] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [dreadOverride, setDreadOverride] = useState<number | null>(null);
+  const [currentInterior, setCurrentInterior] = useState<InteriorId | null>(null);
+  const [interiorItemId, setInteriorItemId] = useState<string>('');
+  const [interiorFeedback, setInteriorFeedback] = useState<string>('');
+  const [day13MirrorPulse, setDay13MirrorPulse] = useState(false);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const sceneBridgeRef = useRef<SceneExternalBridge | null>(null);
@@ -164,27 +238,45 @@ export default function App() {
   const strings = useMemo(() => getStrings(language), [language]);
   const rtl = isRtlLanguage(language);
 
-  // Sync document.body.dataset.state & RTL direction
+  // Sync document.body.dataset.state, high-contrast class & RTL direction
   useEffect(() => {
     document.body.dataset.state = screenState;
   }, [screenState]);
+
+  useEffect(() => {
+    document.body.classList.toggle('high-contrast', highContrast);
+  }, [highContrast]);
 
   useEffect(() => {
     document.documentElement.dir = rtl ? 'rtl' : 'ltr';
     document.documentElement.lang = language;
   }, [rtl, language]);
 
+  // Persist active mid-run simulation automatically across reloads
+  useEffect(() => {
+    if (hasUrlOverride) return;
+    if (sim.ending) {
+      clearActiveRunState();
+      setSavedActiveRunDay(null);
+      return;
+    }
+    if (screenState === 'playing' || screenState === 'paused') {
+      saveActiveRunState(sim);
+      setSavedActiveRunDay(sim.day);
+    }
+  }, [sim, screenState, hasUrlOverride]);
+
   // Persist user preferences
   useEffect(() => {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ language, graphics, difficulty, bindings })
+        JSON.stringify({ language, graphics, difficulty, bindings, reducedShake, uiScale, highContrast })
       );
     } catch {
       // Ignore storage error
     }
-  }, [language, graphics, difficulty, bindings]);
+  }, [language, graphics, difficulty, bindings, reducedShake, uiScale, highContrast]);
 
   // Fullscreen listener
   useEffect(() => {
@@ -243,6 +335,63 @@ export default function App() {
     setShowDiary(true);
   }, []);
 
+  const openInteriorRoom = useCallback(
+    (id: InteriorId, overrideState?: GameSimulationState) => {
+      const baseSim = overrideState ?? sim;
+      const entered = enterInteriorState(baseSim, id, language);
+      setSim(entered);
+      setActiveDialogue(null);
+      setShowDiary(false);
+      setShowEvening(false);
+      const data = getInteriorSceneData(entered, id, language);
+      const firstId = data.items[0]?.id ?? '';
+      setInteriorItemId(firstId);
+      setInteriorFeedback('');
+      setCurrentInterior(id);
+      audioEngine.playSoftDoorSfx(false);
+      audioEngine.setInteriorAmbience(id, entered.ending);
+      sceneBridgeRef.current?.enterInterior(id);
+      if (firstId) sceneBridgeRef.current?.highlightInteriorItem(firstId);
+      if (id === 'hero_house' && entered.day === 13) {
+        setDay13MirrorPulse(true);
+        window.setTimeout(() => setDay13MirrorPulse(false), 180);
+      }
+      if (id === 'cellar') {
+        audioEngine.playNeedlesTickSfx(entered.ending === 'sweater');
+      }
+    },
+    [language, sim]
+  );
+
+  const closeInteriorRoom = useCallback(() => {
+    if (!currentInterior) return;
+    if (!isInteriorExitOpen(sim, currentInterior)) return;
+    audioEngine.playSoftDoorSfx(true);
+    audioEngine.setInteriorAmbience(null);
+    sceneBridgeRef.current?.exitInterior();
+    setCurrentInterior(null);
+    setInteriorFeedback('');
+  }, [currentInterior, sim]);
+
+  const handleInteriorSelect = useCallback(
+    (
+      itemId: string,
+      actionOverride?: 'play_ribbon' | 'sit_chair' | 'count_hens' | 'listen_jam'
+    ) => {
+      if (!currentInterior) return;
+      const res = inspectInteriorItem(sim, currentInterior, itemId, language, actionOverride);
+      setSim(res.next);
+      setInteriorItemId(itemId);
+      setInteriorFeedback(res.feedbackText);
+      sceneBridgeRef.current?.highlightInteriorItem(itemId);
+      if (res.fxTag === 'armchair_eject' || res.fxTag === 'pantry_glimpse') {
+        setDay13MirrorPulse(true);
+        window.setTimeout(() => setDay13MirrorPulse(false), 220);
+      }
+    },
+    [currentInterior, language, sim]
+  );
+
   // Interaction Handler (wired to both 3D raycast clicks and HUD dock buttons)
   const handleWorldInteract = useCallback(
     (kind: InteractionTargetKind, targetId?: number) => {
@@ -286,7 +435,22 @@ export default function App() {
               });
               setSaveProgress(updated);
               persistSaveProgress(updated);
-              setSim((s) => ({ ...s, ending }));
+              setSim((s) => ({
+                ...s,
+                ending,
+                diary:
+                  ending === 'sweater' && s.day >= 15
+                    ? [
+                        ...s.diary,
+                        {
+                          day: s.day,
+                          text: isRussianFamily(language)
+                            ? 'куст вернулся. хороший куст'
+                            : 'the bush returned. a good bush.',
+                        },
+                      ]
+                    : s.diary,
+              }));
               if (ending === 'sweater') {
                 audioEngine.cutMusicHard();
               }
@@ -331,11 +495,7 @@ export default function App() {
         const next = interactWithChickens(sim, false);
         setSim(next);
         if (next.day >= 7) {
-          audioEngine.speakWhisper(
-            ru ? `${next.playerName}... мы не смогли остановиться` : `${next.playerName}... we could not stop`,
-            'choir',
-            ru ? 'ru-RU' : 'en-US'
-          );
+          audioEngine.speakChickenChoir(next.playerName, ru ? 'ru-RU' : 'en-US');
         } else {
           audioEngine.playUiClick();
         }
@@ -347,9 +507,23 @@ export default function App() {
             'seventh',
             ru ? 'ru-RU' : 'en-US'
           );
-          setActiveDialogue(buildDialogueForSpeaker('seventh', 21, language, next.playerName));
+          setActiveDialogue({
+            ...buildDialogueForSpeaker('seventh', 21, language, next.playerName),
+            choice: {
+              prompt: ru ? 'Заглянуть внутрь курятника?' : 'Step inside the coop?',
+              optionA: { label: ru ? 'Войти в курятник' : 'Step Inside Coop', action: 'enter_coop' },
+              optionB: { label: strings.close, action: 'close_dialogue' },
+            },
+          });
         } else {
-          setActiveDialogue(buildDialogueForSpeaker('chickens', next.day, language, next.playerName));
+          setActiveDialogue({
+            ...buildDialogueForSpeaker('chickens', next.day, language, next.playerName),
+            choice: {
+              prompt: ru ? 'Осмотреть гнёзда и насесты внутри?' : 'Inspect the nests and perches inside?',
+              optionA: { label: ru ? 'Войти в курятник' : 'Step Inside Coop', action: 'enter_coop' },
+              optionB: { label: strings.close, action: 'close_dialogue' },
+            },
+          });
         }
         return;
       }
@@ -438,19 +612,55 @@ export default function App() {
       }
 
       if (kind === 'pukhlya') {
-        setSim((s) => ({ ...s, talkedPukhlyaToday: true }));
+        const currentTalkCount = sim.pukhlyaTalkCountToday ?? 0;
+        const pukhlyaStateStr = document.body.dataset.pukhlyaState ?? '';
+        const beesBlendVal = Number.parseFloat(pukhlyaStateStr.split(':')[1] ?? '0');
+        const beesCirclingPlayer = Number.isFinite(beesBlendVal) && beesBlendVal >= 0.45;
+        setSim((s) => ({
+          ...s,
+          talkedPukhlyaToday: true,
+          pukhlyaTalkCountToday: (s.pukhlyaTalkCountToday ?? 0) + 1,
+        }));
         const dlg = buildDialogueForSpeaker('pukhlya', sim.day, language, sim.playerName, {
           day12Resolved: sim.eventResolvedToday,
+          pukhlyaTalkCount: currentTalkCount,
+          toothCaught: sim.unlockedArtifacts.includes('giant_tooth'),
+          chickensFed: sim.fedChickensToday,
+          isNight: sim.visitedLateAtNight || sim.phase === 'evening',
+          beesCirclingPlayer,
         });
-        audioEngine.speakWhisper(dlg.lines[0], 'bee', ru ? 'ru-RU' : 'en-US');
+        audioEngine.speakWhisper(
+          dlg.lines[0],
+          'bee',
+          ru ? 'ru-RU' : 'en-US',
+          dlg.beeEchoText
+        );
         setActiveDialogue(dlg);
         return;
       }
 
       if (kind === 'mailbox') {
         const dlg = buildDialogueForSpeaker('ro', sim.day, language, sim.playerName);
-        audioEngine.speakWhisper(dlg.lines[0], sim.day >= 15 ? 'aunt_ro' : 'whisper', ru ? 'ru-RU' : 'en-US');
-        setActiveDialogue(dlg);
+        const mb = getMailboxDetails(sim, language);
+        const extraLines = [mb.stampText];
+        if (mb.roReplyToday) extraLines.unshift(mb.roReplyToday);
+        if (mb.selfLetterDay20) extraLines.push(mb.selfLetterDay20);
+        audioEngine.speakWhisper(
+          mb.roReplyToday ?? dlg.lines[0],
+          sim.day >= 15 ? 'aunt_ro' : 'whisper',
+          ru ? 'ru-RU' : 'en-US'
+        );
+        setActiveDialogue({
+          ...dlg,
+          lines: [...dlg.lines, ...extraLines],
+          choice: mb.canSendLetterToRo
+            ? {
+                prompt: ru ? 'Отправить ответ тётушке Ро?' : 'Drop a reply to Aunt Ro?',
+                optionA: { label: ru ? 'Отправить письмо Ро' : 'Send Letter to Ro', action: 'send_ro_letter' },
+                optionB: { label: strings.close, action: 'close_dialogue' },
+              }
+            : undefined,
+        });
         return;
       }
 
@@ -459,49 +669,42 @@ export default function App() {
         return;
       }
 
+      if (
+        kind === 'hero_house' ||
+        kind === 'mila_house' ||
+        kind === 'pukhlya_house' ||
+        kind === 'barn' ||
+        kind === 'third_house'
+      ) {
+        openInteriorRoom(kind);
+        return;
+      }
+
       if (kind === 'cellar') {
-        setSim((s) => ({ ...s, cellarVisitedToday: true, warmth: s.warmth + 1 }));
         if (sim.day >= 15) {
           audioEngine.speakWhisper(
             ru ? 'Ужин скоро. Помой руки' : 'Dinner soon. Wash your hands',
             'aunt_ro',
             ru ? 'ru-RU' : 'en-US'
           );
-        } else {
-          audioEngine.playActionSfx('eerie');
         }
-        setActiveDialogue({
-          speakerId: 'ro',
-          speakerName: ru ? 'Погреб' : 'The Cellar',
-          lines: [
-            sim.day < 15
-              ? ru
-                ? 'Дверца погреба никогда не была заперта. Внизу пахнет сухими яблоками и шерстью.'
-                : 'The cellar hatch was never locked. Inside it smells of dried apples and warm wool.'
-              : ru
-                ? 'Щель погреба открыта шире, чем вчера. Тёплый голос снизу зовёт: «Ужин скоро. Помой руки».'
-                : 'The cellar crack has widened again. A warm voice rises from below: "Dinner soon. Wash your hands."',
-          ],
-        });
+        openInteriorRoom('cellar');
         return;
       }
 
       if (kind === 'greenhouse') {
         setSim((s) => ({ ...s, greenhouseLookedAt: true }));
-        audioEngine.playUiClick();
-        setActiveDialogue({
-          speakerId: 'narrator',
-          speakerName: ru ? 'Теплица' : 'Greenhouse',
-          lines: [
-            sim.day < 9
-              ? ru
-                ? 'За стеклом пустые тёплые грядки. Тётушка писала не заходить сюда ночью.'
-                : 'Empty warm soil beds behind the glass. Aunt Ro wrote not to come here at night.'
-              : ru
-                ? 'Стоит отвернуться — побеги тянутся вверх почти вдвое быстрее. Когда смотришь прямо, они притворяются обычными ростками.'
-                : 'Whenever you turn your back, the blooms surge toward the glass. The moment you look, they freeze back down.',
-          ],
-        });
+        if (isGreenhouseNightLocked(sim)) {
+          audioEngine.playUiClick();
+          setActiveDialogue({
+            speakerId: 'ro',
+            speakerName: ru ? 'Теплица' : 'Greenhouse',
+            isVoiceLetter: true,
+            lines: [getGreenhouseNightMessage(sim, language)],
+          });
+        } else {
+          openInteriorRoom('greenhouse');
+        }
         return;
       }
 
@@ -517,29 +720,37 @@ export default function App() {
           setSim((s) => ({ ...s, ending: 'seventh' }));
           setScreenState('gameover');
         } else {
+          const bs = getBusStopDetails(language);
           setActiveDialogue({
             speakerId: 'narrator',
             speakerName: ru ? 'Автовокзал' : 'Bus Stop',
             lines: [
-              ru
-                ? 'Расписание выцвело. Автобус пока не пришёл.'
-                : 'The timetable has faded. No bus is waiting yet.',
+              bs.returnBusNote,
+              bs.lastBusNote,
+              bs.benchNote,
+              bs.windDirectionNote,
+              ...(sim.day === 1 ? [bs.diaryDay1Note] : []),
             ],
           });
         }
       }
     },
-    [language, saveProgress, sim]
+    [language, openInteriorRoom, saveProgress, sim, strings.close]
   );
 
   // Scene callbacks ref (prevents tearing down WebGL on React re-render)
   const callbacksRef = useRef<SceneCallbacks>({
     onInteract: handleWorldInteract,
     onHoverChange: setHoveredLabel,
+    onWorldPromptUpdate: setWorldPrompt,
+    onMinimapUpdate: setMinimapDots,
   });
   callbacksRef.current = {
     onInteract: handleWorldInteract,
     onHoverChange: setHoveredLabel,
+    onWorldPromptUpdate: setWorldPrompt,
+    onMinimapUpdate: setMinimapDots,
+    onInteriorItemClick: (itemId) => handleInteriorSelect(itemId),
     onPlayerNearChickensFast: () => {
       setSim((s) => (s.scaredChickens ? s : interactWithChickens(s, true)));
     },
@@ -567,20 +778,54 @@ export default function App() {
     },
   };
 
+  const handleSelectPattern = useCallback((pattern: HudPatternId) => {
+    setSelectedPattern(pattern);
+    sceneBridgeRef.current?.setPattern(pattern);
+  }, []);
+
   // Mount Three.js scene ONCE
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
     const bridge = mountSilentFarmScene(mount, sim, screenState, graphics, bindings, callbacksRef);
     sceneBridgeRef.current = bridge;
+
+    const params = new URLSearchParams(window.location.search);
+    const reqInterior = params.get('interior') as InteriorId | null;
+    if (
+      params.get('autostart') === '1' &&
+      reqInterior &&
+      [
+        'hero_house',
+        'mila_house',
+        'pukhlya_house',
+        'cellar',
+        'greenhouse',
+        'coop_interior',
+        'barn',
+        'third_house',
+      ].includes(reqInterior)
+    ) {
+      const entered = enterInteriorState(sim, reqInterior, language);
+      setSim(entered);
+      const data = getInteriorSceneData(entered, reqInterior, language);
+      const firstId = data.items[0]?.id ?? '';
+      setInteriorItemId(firstId);
+      setCurrentInterior(reqInterior);
+      audioEngine.setInteriorAmbience(reqInterior, entered.ending);
+      bridge.enterInterior(reqInterior);
+      if (firstId) bridge.highlightInteriorItem(firstId);
+    }
+
     return () => {
+      audioEngine.setInteriorAmbience(null);
       bridge.dispose();
       sceneBridgeRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Push live React state updates into Three.js bridge
+  // Push live React state & adaptive device updates into Three.js bridge
   useEffect(() => {
     sceneBridgeRef.current?.setGameState(sim, screenState);
   }, [sim, screenState]);
@@ -593,6 +838,18 @@ export default function App() {
     sceneBridgeRef.current?.setKeyBindings(bindings);
   }, [bindings]);
 
+  useEffect(() => {
+    sceneBridgeRef.current?.syncExternalState({
+      isMobile,
+      inputMode: isMobile ? 'touch' : 'keyboard',
+      reducedShake,
+    });
+  }, [isMobile, reducedShake]);
+
+  useEffect(() => {
+    sceneBridgeRef.current?.setDreadOverride(dreadOverride);
+  }, [dreadOverride]);
+
   // Global Keyboard Shortcuts (Title Enter/Space Start, Esc Pause, J Diary)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -600,10 +857,18 @@ export default function App() {
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           audioEngine.playStartChime();
-          const latestCh = saveProgress.unlockedChapters[saveProgress.unlockedChapters.length - 1] ?? 'ch_1';
-          setSim(createStateForChapter(latestCh, difficulty, 'Garr', saveProgress.artifacts));
-          setScreenState('playing');
-          triggerDayBanner(1);
+          const savedRun = !hasUrlOverride ? loadActiveRunState() : null;
+          if (savedRun && !savedRun.ending) {
+            setSim(savedRun);
+            setScreenState('playing');
+            triggerDayBanner(savedRun.day);
+          } else {
+            const latestCh = saveProgress.unlockedChapters[saveProgress.unlockedChapters.length - 1] ?? 'ch_1';
+            const fresh = createStateForChapter(latestCh, difficulty, 'Garr', saveProgress.artifacts);
+            setSim(fresh);
+            setScreenState('playing');
+            triggerDayBanner(fresh.day);
+          }
         }
         return;
       }
@@ -616,6 +881,8 @@ export default function App() {
             setShowEvening(false);
             setShowSettings(false);
             setShowChapters(false);
+          } else if (currentInterior && isInteriorExitOpen(sim, currentInterior)) {
+            closeInteriorRoom();
           } else {
             setScreenState('paused');
           }
@@ -639,14 +906,24 @@ export default function App() {
     activeDialogue,
     showDiary,
     showEvening,
+    currentInterior,
+    closeInteriorRoom,
+    handleOpenDiary,
+    sim,
     bindings,
     saveProgress,
     difficulty,
+    hasUrlOverride,
     triggerDayBanner,
   ]);
 
   // Start / Continue / Chapter Handlers
   const startNewGame = () => {
+    audioEngine.setInteriorAmbience(null);
+    sceneBridgeRef.current?.exitInterior();
+    setCurrentInterior(null);
+    clearActiveRunState();
+    setSavedActiveRunDay(null);
     const freshSave = getDefaultSaveProgress();
     setSaveProgress(freshSave);
     persistSaveProgress(freshSave);
@@ -657,6 +934,16 @@ export default function App() {
   };
 
   const continueGame = () => {
+    audioEngine.setInteriorAmbience(null);
+    sceneBridgeRef.current?.exitInterior();
+    setCurrentInterior(null);
+    const savedRun = !hasUrlOverride ? loadActiveRunState() : null;
+    if (savedRun && !savedRun.ending) {
+      setSim(savedRun);
+      setScreenState('playing');
+      triggerDayBanner(savedRun.day);
+      return;
+    }
     const latest = saveProgress.unlockedChapters[saveProgress.unlockedChapters.length - 1] ?? 'ch_1';
     const nextSim = createStateForChapter(latest, difficulty, 'Garr', saveProgress.artifacts);
     setSim(nextSim);
@@ -665,6 +952,11 @@ export default function App() {
   };
 
   const startSpecificChapter = (ch: ChapterId) => {
+    audioEngine.setInteriorAmbience(null);
+    sceneBridgeRef.current?.exitInterior();
+    setCurrentInterior(null);
+    clearActiveRunState();
+    setSavedActiveRunDay(null);
     const nextSim = createStateForChapter(ch, difficulty, 'Garr', saveProgress.artifacts);
     setSim(nextSim);
     setShowChapters(false);
@@ -683,9 +975,27 @@ export default function App() {
       });
       setSaveProgress(updated);
       persistSaveProgress(updated);
-      setSim((s) => ({ ...s, ending }));
+      const endingSim: GameSimulationState = {
+        ...sim,
+        ending,
+        diary:
+          ending === 'sweater' && sim.day >= 15
+            ? [
+                ...sim.diary,
+                {
+                  day: sim.day,
+                  text: isRussianFamily(language)
+                    ? 'куст вернулся. хороший куст'
+                    : 'the bush returned. a good bush.',
+                },
+              ]
+            : sim.diary,
+      };
+      setSim(endingSim);
       if (ending === 'sweater') {
         audioEngine.cutMusicHard();
+        openInteriorRoom('cellar', endingSim);
+        return;
       }
       setScreenState('gameover');
       return;
@@ -748,11 +1058,27 @@ export default function App() {
     } else if (action === 'day20_hug' || action === 'day20_back') {
       setSim((s) => resolveDay20EyeChoice(s, action === 'day20_hug'));
       setActiveDialogue(null);
+    } else if (action === 'enter_coop') {
+      openInteriorRoom('coop_interior');
+    } else if (action === 'send_ro_letter') {
+      setSim((s) => sendLetterToRo(s, language));
+      audioEngine.playLetterDropSfx();
+      setActiveDialogue(null);
+    } else if (action === 'close_dialogue') {
+      setActiveDialogue(null);
     }
   };
 
+  const interiorSceneData = useMemo(
+    () => (currentInterior ? getInteriorSceneData(sim, currentInterior, language) : null),
+    [currentInterior, sim, language]
+  );
+
   return (
-    <div className="relative w-full h-full overflow-hidden themed-cursor">
+    <div
+      className="relative w-full h-full overflow-hidden themed-cursor"
+      style={{ '--ui-scale': uiScale } as React.CSSProperties}
+    >
       {/* Isolated WebGL Mount Container */}
       <div
         ref={canvasMountRef}
@@ -760,42 +1086,46 @@ export default function App() {
         className="fixed inset-0 w-full h-full"
       />
 
-      {/* Title Screen */}
+      {/* Minimalist Diegetic Title Screen */}
       {screenState === 'title' && (
         <TitleScreen
           strings={strings}
           language={language}
-          difficulty={difficulty}
-          graphics={graphics}
-          saveProgress={saveProgress}
           isFullscreen={isFullscreen}
+          activeRunDay={savedActiveRunDay}
           onChangeLanguage={setLanguage}
-          onChangeDifficulty={setDifficulty}
-          onChangeGraphics={setGraphics}
-          onStartNewGame={startNewGame}
-          onContinueGame={continueGame}
-          onOpenChapters={() => setShowChapters(true)}
+          onStartNewGame={
+            savedActiveRunDay !== null ||
+            saveProgress.unlockedChapters.length > 1 ||
+            saveProgress.completedChapters.length > 0
+              ? continueGame
+              : startNewGame
+          }
+          onStartFreshGame={startNewGame}
           onOpenSettings={() => setShowSettings(true)}
           onToggleFullscreen={toggleFullscreen}
         />
       )}
 
       {/* Active Playing HUD */}
-      {screenState === 'playing' && (
+      {screenState === 'playing' && currentInterior === null && (
         <GameHUD
           sim={sim}
           strings={strings}
           language={language}
+          isMobile={isMobile}
           hoveredLabel={hoveredLabel}
-          isFullscreen={isFullscreen}
+          worldPrompt={worldPrompt}
+          minimapDots={minimapDots}
+          selectedPattern={selectedPattern}
+          onSelectPattern={handleSelectPattern}
+          onTriggerPattern={() => sceneBridgeRef.current?.triggerPattern()}
           onAction={handleWorldInteract}
           onOpenDiary={handleOpenDiary}
           onOpenEvening={() => setShowEvening(true)}
           onOpenPause={() => setScreenState('paused')}
           onOpenSettings={() => setShowSettings(true)}
-          onRecenterCamera={() => sceneBridgeRef.current?.recenterCamera()}
-          onJump={() => sceneBridgeRef.current?.triggerJump()}
-          onToggleFullscreen={toggleFullscreen}
+          onNearestInteract={() => sceneBridgeRef.current?.triggerNearestInteract()}
           onVirtualMove={(x, z) => sceneBridgeRef.current?.setVirtualMove(x, z)}
           day12WaveReady={day12WaveReady}
           onDay12Wave={handleDay12Wave}
@@ -803,19 +1133,43 @@ export default function App() {
         />
       )}
 
+      {/* Warm Interior Overlay (3-stage evolution, 3rd-visit calm rule, soft <2s exit) */}
+      {screenState === 'playing' && interiorSceneData && (
+        <InteriorOverlay
+          data={interiorSceneData}
+          language={language}
+          selectedItemId={interiorItemId}
+          feedbackText={interiorFeedback}
+          day13MirrorLag={day13MirrorPulse}
+          onSelectItem={(itemId) => handleInteriorSelect(itemId)}
+          onSpecialAction={(itemId, action) => handleInteriorSelect(itemId, action)}
+          onSwitchToExteriorEndingB={
+            sim.ending === 'sweater' && currentInterior === 'cellar'
+              ? () => {
+                  audioEngine.setInteriorAmbience(null);
+                  sceneBridgeRef.current?.exitInterior();
+                  setCurrentInterior(null);
+                  setScreenState('gameover');
+                }
+              : undefined
+          }
+          onExit={closeInteriorRoom}
+        />
+      )}
+
       {/* Day N Title Banner (dries into hollow outline on Day 12!) */}
       {dayBanner && screenState === 'playing' && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-          <div className="df-panel rounded-xl px-6 py-2.5 text-center">
+          <div className="cozy-parchment rounded-xl px-6 py-2 text-center shadow-md">
             <div
-              className="font-display text-lg sm:text-xl tracking-wider transition-all duration-300"
+              className="font-hand text-xl sm:text-2xl font-bold tracking-wide transition-all duration-300"
               style={
                 dayBannerDrying
                   ? {
                       color: 'transparent',
-                      WebkitTextStroke: '1px rgba(240, 210, 150, 0.72)',
+                      WebkitTextStroke: '1px rgba(90, 62, 40, 0.72)',
                     }
-                  : { color: '#fde68a' }
+                  : { color: '#3d2b1f' }
               }
             >
               {dayBanner}
@@ -839,13 +1193,19 @@ export default function App() {
         <DialogueModal
           dialogue={activeDialogue}
           strings={strings}
+          isMobile={isMobile}
           onChoice={handleDialogueChoice}
           onClose={() => setActiveDialogue(null)}
         />
       )}
 
       {showDiary && (
-        <DiaryModal sim={sim} strings={strings} onClose={() => setShowDiary(false)} />
+        <DiaryModal
+          sim={sim}
+          strings={strings}
+          language={language}
+          onClose={() => setShowDiary(false)}
+        />
       )}
 
       {showEvening && (
@@ -866,6 +1226,9 @@ export default function App() {
           onOpenSettings={() => setShowSettings(true)}
           onRestartChapter={() => startSpecificChapter(sim.chapter)}
           onReturnTitle={() => {
+            audioEngine.setInteriorAmbience(null);
+            sceneBridgeRef.current?.exitInterior();
+            setCurrentInterior(null);
             setActiveDialogue(null);
             setShowDiary(false);
             setShowEvening(false);
@@ -887,11 +1250,21 @@ export default function App() {
         <SettingsModal
           strings={strings}
           language={language}
+          difficulty={difficulty}
           graphics={graphics}
           bindings={bindings}
+          reducedShake={reducedShake}
+          uiScale={uiScale}
+          highContrast={highContrast}
+          dreadOverride={dreadOverride}
           onChangeLanguage={setLanguage}
+          onChangeDifficulty={setDifficulty}
           onChangeGraphics={setGraphics}
           onChangeBindings={setBindings}
+          onChangeReducedShake={setReducedShake}
+          onChangeUiScale={setUiScale}
+          onChangeHighContrast={setHighContrast}
+          onChangeDreadOverride={setDreadOverride}
           onClose={() => setShowSettings(false)}
         />
       )}
@@ -901,7 +1274,12 @@ export default function App() {
           ending={sim.ending}
           sim={sim}
           strings={strings}
-          onPlayAgain={() => setScreenState('title')}
+          onPlayAgain={() => {
+            audioEngine.setInteriorAmbience(null);
+            clearActiveRunState();
+            setSavedActiveRunDay(null);
+            setScreenState('title');
+          }}
           onOpenChapters={() => setShowChapters(true)}
         />
       )}

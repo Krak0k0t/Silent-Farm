@@ -27,6 +27,17 @@ export interface ProceduralTextureSet {
   leatherNormal: THREE.CanvasTexture;
   skinColor: THREE.CanvasTexture;
   skinNormal: THREE.CanvasTexture;
+  heroIrisColor: THREE.CanvasTexture;
+  heroIrisNormal: THREE.CanvasTexture;
+  heroSkinRoughness: THREE.CanvasTexture;
+  heroHairNormal: THREE.CanvasTexture;
+  milaGinghamColor: THREE.CanvasTexture;
+  featherNormal: THREE.CanvasTexture;
+  beekeeperVeilAlpha: THREE.CanvasTexture;
+  copperPatinaRoughness: THREE.CanvasTexture;
+  knittedCableNormal: THREE.CanvasTexture;
+  beehiveWickerNormal: THREE.CanvasTexture;
+  warmSpillAlpha: THREE.CanvasTexture;
 }
 
 function makeCanvas(size = 256): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -452,19 +463,240 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextureSe
   // 13. Realistic Warm Skin (subtle pores, freckles, natural undertone gradient)
   const [skCan, skCtx] = makeCanvas(256);
   const [skhCan, skhCtx] = makeCanvas(256);
-  skCtx.fillStyle = '#eecab2';
+  skCtx.fillStyle = '#efc8af';
   skCtx.fillRect(0, 0, 256, 256);
   skhCtx.fillStyle = '#828282';
   skhCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 650; i++) {
+  for (let i = 0; i < 950; i++) {
     const sx = rand() * 256;
     const sy = rand() * 256;
-    skCtx.fillStyle = i % 5 === 0 ? 'rgba(214, 146, 118, 0.24)' : 'rgba(246, 214, 194, 0.22)';
+    skCtx.fillStyle =
+      i % 7 === 0
+        ? 'rgba(202, 134, 106, 0.28)'
+        : i % 3 === 0
+          ? 'rgba(222, 158, 128, 0.2)'
+          : 'rgba(248, 218, 198, 0.24)';
     skCtx.fillRect(sx, sy, 2, 2);
-    const sv = 122 + Math.floor(rand() * 18);
+    const sv = 118 + Math.floor(rand() * 24);
     skhCtx.fillStyle = `rgb(${sv},${sv},${sv})`;
     skhCtx.fillRect(sx, sy, 2, 2);
   }
+
+  // 14. Hero Hazel-Amber Eye Iris Color & Fibrous Normal (warm expressive realism)
+  const [hirCan, hirCtx] = makeCanvas(256);
+  const [hirhCan, hirhCtx] = makeCanvas(256);
+  const gradHeroIris = hirCtx.createRadialGradient(128, 128, 16, 128, 128, 124);
+  gradHeroIris.addColorStop(0, '#2e1d10');
+  gradHeroIris.addColorStop(0.28, '#96652c');
+  gradHeroIris.addColorStop(0.68, '#5c4b2d');
+  gradHeroIris.addColorStop(0.92, '#2a2219');
+  gradHeroIris.addColorStop(1, '#181410');
+  hirCtx.fillStyle = gradHeroIris;
+  hirCtx.fillRect(0, 0, 256, 256);
+  hirhCtx.fillStyle = '#808080';
+  hirhCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 180; i++) {
+    const a = (i / 180) * Math.PI * 2 + rand() * 0.04;
+    const r0 = 20 + rand() * 14;
+    const r1 = 104 + rand() * 18;
+    hirCtx.strokeStyle =
+      i % 3 === 0 ? 'rgba(232, 186, 102, 0.42)' : 'rgba(54, 42, 24, 0.38)';
+    hirCtx.lineWidth = 1.25;
+    hirCtx.beginPath();
+    hirCtx.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0);
+    hirCtx.lineTo(128 + Math.cos(a) * r1, 128 + Math.sin(a) * r1);
+    hirCtx.stroke();
+
+    const hv = 90 + Math.floor(rand() * 105);
+    hirhCtx.strokeStyle = `rgb(${hv},${hv},${hv})`;
+    hirhCtx.lineWidth = 1.4;
+    hirhCtx.beginPath();
+    hirhCtx.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0);
+    hirhCtx.lineTo(128 + Math.cos(a) * r1, 128 + Math.sin(a) * r1);
+    hirhCtx.stroke();
+  }
+
+  // 15. Hero Skin Micro-Pore Roughness (soft satin forehead/bridge vs velvety matte cheeks)
+  const [hsrCan, hsrCtx] = makeCanvas(256);
+  hsrCtx.fillStyle = '#9a9a9a';
+  hsrCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1200; i++) {
+    const px = rand() * 256;
+    const py = rand() * 256;
+    const rv = 122 + Math.floor(rand() * 68);
+    hsrCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    hsrCtx.fillRect(px, py, 2, 2);
+  }
+  const sheenBand = hsrCtx.createRadialGradient(128, 118, 12, 128, 128, 108);
+  sheenBand.addColorStop(0, 'rgba(105, 105, 105, 0.35)');
+  sheenBand.addColorStop(1, 'rgba(185, 185, 185, 0.2)');
+  hsrCtx.fillStyle = sheenBand;
+  hsrCtx.fillRect(0, 0, 256, 256);
+
+  // 16. Hero Hair Combed Strand Height -> Normal Map (fine silk strand relief)
+  const [hhnCan, hhnCtx] = makeCanvas(256);
+  hhnCtx.fillStyle = '#7e7e7e';
+  hhnCtx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 3) {
+    const shade = 92 + Math.floor(rand() * 98);
+    hhnCtx.strokeStyle = `rgb(${shade},${shade},${shade})`;
+    hhnCtx.lineWidth = 1.3;
+    hhnCtx.beginPath();
+    hhnCtx.moveTo(x, 0);
+    hhnCtx.quadraticCurveTo(x + (rand() - 0.5) * 6, 128, x + (rand() - 0.5) * 4, 256);
+    hhnCtx.stroke();
+  }
+
+  // 17. Mila Dusty-Rose & Cream Woven Gingham Fabric (crisp linen weave + cross-checked threads)
+  const [mgCan, mgCtx] = makeCanvas(256);
+  mgCtx.fillStyle = '#f3e4e7';
+  mgCtx.fillRect(0, 0, 256, 256);
+  const checkSize = 32;
+  for (let y = 0; y < 256; y += checkSize) {
+    mgCtx.fillStyle = 'rgba(208, 134, 155, 0.36)';
+    mgCtx.fillRect(0, y, 256, checkSize / 2);
+  }
+  for (let x = 0; x < 256; x += checkSize) {
+    mgCtx.fillStyle = 'rgba(196, 118, 142, 0.36)';
+    mgCtx.fillRect(x, 0, checkSize / 2, 256);
+  }
+  for (let i = 0; i < 640; i++) {
+    mgCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(120,64,82,0.08)';
+    mgCtx.fillRect(rand() * 256, rand() * 256, 3, 1);
+  }
+
+  // 18. Chicken Overlapping Plumage / Feather Rachis Height -> Normal Map
+  const [fhCan, fhCtx] = makeCanvas(256);
+  fhCtx.fillStyle = '#787878';
+  fhCtx.fillRect(0, 0, 256, 256);
+  for (let row = 0; row < 16; row++) {
+    const oy = row * 16;
+    const oxOffset = (row % 2) * 14;
+    for (let col = -1; col < 10; col++) {
+      const cx = col * 28 + oxOffset;
+      const tone = 135 + Math.floor(rand() * 48);
+      fhCtx.fillStyle = `rgb(${tone},${tone},${tone})`;
+      fhCtx.beginPath();
+      fhCtx.ellipse(cx + 14, oy + 10, 13, 10, 0, 0, Math.PI * 2);
+      fhCtx.fill();
+      // Central feather shaft (rachis)
+      fhCtx.strokeStyle = '#ececec';
+      fhCtx.lineWidth = 1.6;
+      fhCtx.beginPath();
+      fhCtx.moveTo(cx + 14, oy + 2);
+      fhCtx.lineTo(cx + 14, oy + 18);
+      fhCtx.stroke();
+      // Shadow overlap rim
+      fhCtx.strokeStyle = '#484848';
+      fhCtx.lineWidth = 1.2;
+      fhCtx.beginPath();
+      fhCtx.arc(cx + 14, oy + 10, 12, 0.15 * Math.PI, 0.85 * Math.PI);
+      fhCtx.stroke();
+    }
+  }
+
+  // 19. Hexagonal Woven Beekeeper Veil Netting (alpha map for crisp gauze weave)
+  const [bvCan, bvCtx] = makeCanvas(128);
+  bvCtx.fillStyle = '#484848';
+  bvCtx.fillRect(0, 0, 128, 128);
+  bvCtx.strokeStyle = '#ececec';
+  bvCtx.lineWidth = 2.0;
+  const hexR = 8;
+  for (let row = 0; row < 14; row++) {
+    for (let col = 0; col < 14; col++) {
+      const hx = col * 14 + ((row % 2) * 7);
+      const hy = row * 12;
+      bvCtx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2 + Math.PI / 6;
+        const px = hx + Math.cos(ang) * hexR;
+        const py = hy + Math.sin(ang) * hexR;
+        if (k === 0) bvCtx.moveTo(px, py);
+        else bvCtx.lineTo(px, py);
+      }
+      bvCtx.closePath();
+      bvCtx.stroke();
+    }
+  }
+
+  // 20. Hammered Copper Patina Roughness Map (fine hand-peened dimples + verdigris micro-wear)
+  const [cpCan, cpCtx] = makeCanvas(256);
+  cpCtx.fillStyle = '#5c5c5c';
+  cpCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 650; i++) {
+    const cx = rand() * 256;
+    const cy = rand() * 256;
+    const r = 2.2 + rand() * 4.8;
+    const shade = 52 + Math.floor(rand() * 110);
+    cpCtx.fillStyle = `rgba(${shade},${shade},${shade},0.42)`;
+    cpCtx.beginPath();
+    cpCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    cpCtx.fill();
+  }
+  for (let p = 0; p < 180; p++) {
+    cpCtx.fillStyle = 'rgba(205, 205, 205, 0.35)';
+    cpCtx.fillRect(rand() * 256, rand() * 256, 3 + rand() * 5, 2 + rand() * 4);
+  }
+
+  // 21. Sculpted Aran Cable-Knit Height -> Normal Map (chunky twisted wool braids)
+  const [kcCan, kcCtx] = makeCanvas(256);
+  kcCtx.fillStyle = '#686868';
+  kcCtx.fillRect(0, 0, 256, 256);
+  for (let col = 0; col < 8; col++) {
+    const cx = col * 32 + 16;
+    const isCable = col % 2 === 0;
+    for (let y = 0; y < 256; y += 8) {
+      if (isCable) {
+        const twist = Math.sin((y / 256) * Math.PI * 8) * 5.5;
+        kcCtx.fillStyle = '#d4d4d4';
+        kcCtx.beginPath();
+        kcCtx.ellipse(cx + twist, y + 4, 6.5, 4.5, twist * 0.06, 0, Math.PI * 2);
+        kcCtx.fill();
+        kcCtx.fillStyle = '#9e9e9e';
+        kcCtx.beginPath();
+        kcCtx.ellipse(cx - twist * 0.7, y + 4, 4.8, 3.8, -twist * 0.05, 0, Math.PI * 2);
+        kcCtx.fill();
+      } else {
+        kcCtx.strokeStyle = '#bcbcbc';
+        kcCtx.lineWidth = 2.0;
+        kcCtx.beginPath();
+        kcCtx.moveTo(cx - 8, y + 6);
+        kcCtx.lineTo(cx, y + 1);
+        kcCtx.lineTo(cx + 8, y + 6);
+        kcCtx.stroke();
+      }
+    }
+  }
+
+  // 22. Coiled Straw Beehive Skep Height -> Normal Map
+  const [bwCan, bwCtx] = makeCanvas(256);
+  bwCtx.fillStyle = '#505050';
+  bwCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 16) {
+    const bandGrad = bwCtx.createLinearGradient(0, y, 0, y + 15);
+    bandGrad.addColorStop(0, '#3a3a3a');
+    bandGrad.addColorStop(0.5, '#dcdcdc');
+    bandGrad.addColorStop(1, '#363636');
+    bwCtx.fillStyle = bandGrad;
+    bwCtx.fillRect(0, y, 256, 15);
+    for (let x = 0; x < 256; x += 12) {
+      bwCtx.strokeStyle = 'rgba(40,40,40,0.45)';
+      bwCtx.lineWidth = 1.6;
+      bwCtx.beginPath();
+      bwCtx.moveTo(x + (rand() - 0.5) * 2, y + 1);
+      bwCtx.lineTo(x + 4, y + 14);
+      bwCtx.stroke();
+    }
+  }
+
+  // 23. Warm Ground Light-Pool Soft Radial Alpha Map
+  const [wsCan, wsCtx] = makeCanvas(128);
+  const wsGrad = wsCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  wsGrad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+  wsGrad.addColorStop(0.45, 'rgba(255, 240, 210, 0.36)');
+  wsGrad.addColorStop(1, 'rgba(255, 220, 175, 0.0)');
+  wsCtx.fillStyle = wsGrad;
+  wsCtx.fillRect(0, 0, 128, 128);
 
   return {
     grassColor: finalizeTexture(gCan, true, 18, maxAnisotropy),
@@ -486,12 +718,23 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextureSe
     scleraVeinColor: finalizeTexture(scCan, true, 1, maxAnisotropy),
     contactShadow: finalizeTexture(csCan, true, 1, 1),
     denimColor: finalizeTexture(dnCan, true, 2.5, maxAnisotropy),
-    denimNormal: heightCanvasToNormalTexture(dnhCan, 1.8, 2.5, maxAnisotropy),
-    strawColor: finalizeTexture(stwCan, true, 3.2, maxAnisotropy),
-    strawNormal: heightCanvasToNormalTexture(stwhCan, 2.4, 3.2, maxAnisotropy),
-    leatherColor: finalizeTexture(lthCan, true, 1.6, maxAnisotropy),
-    leatherNormal: heightCanvasToNormalTexture(lthhCan, 2.1, 1.6, maxAnisotropy),
+    denimNormal: heightCanvasToNormalTexture(dnhCan, 1.95, 2.5, maxAnisotropy),
+    strawColor: finalizeTexture(stwCan, true, 3.6, maxAnisotropy),
+    strawNormal: heightCanvasToNormalTexture(stwhCan, 2.65, 3.6, maxAnisotropy),
+    leatherColor: finalizeTexture(lthCan, true, 1.8, maxAnisotropy),
+    leatherNormal: heightCanvasToNormalTexture(lthhCan, 2.35, 1.8, maxAnisotropy),
     skinColor: finalizeTexture(skCan, true, 1, maxAnisotropy),
-    skinNormal: heightCanvasToNormalTexture(skhCan, 0.85, 1, maxAnisotropy),
+    skinNormal: heightCanvasToNormalTexture(skhCan, 0.95, 1, maxAnisotropy),
+    heroIrisColor: finalizeTexture(hirCan, true, 1, maxAnisotropy),
+    heroIrisNormal: heightCanvasToNormalTexture(hirhCan, 2.2, 1, maxAnisotropy),
+    heroSkinRoughness: finalizeTexture(hsrCan, false, 1, maxAnisotropy),
+    heroHairNormal: heightCanvasToNormalTexture(hhnCan, 1.8, 2, maxAnisotropy),
+    milaGinghamColor: finalizeTexture(mgCan, true, 2.6, maxAnisotropy),
+    featherNormal: heightCanvasToNormalTexture(fhCan, 2.15, 2.2, maxAnisotropy),
+    beekeeperVeilAlpha: finalizeTexture(bvCan, false, 4.5, maxAnisotropy),
+    copperPatinaRoughness: finalizeTexture(cpCan, false, 2, maxAnisotropy),
+    knittedCableNormal: heightCanvasToNormalTexture(kcCan, 2.4, 3, maxAnisotropy),
+    beehiveWickerNormal: heightCanvasToNormalTexture(bwCan, 2.55, 2.5, maxAnisotropy),
+    warmSpillAlpha: finalizeTexture(wsCan, true, 1, 1),
   };
 }

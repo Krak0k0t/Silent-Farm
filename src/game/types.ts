@@ -46,6 +46,16 @@ export type ArtifactId =
 
 export type EndingType = 'harvest' | 'sweater' | 'seventh';
 
+export type InteriorId =
+  | 'hero_house'
+  | 'mila_house'
+  | 'pukhlya_house'
+  | 'cellar'
+  | 'greenhouse'
+  | 'coop_interior'
+  | 'barn'
+  | 'third_house';
+
 export type PlotState = 'empty' | 'planted' | 'watered' | 'ready';
 
 export type CropKind = 'turnip' | 'pink_bloom' | 'root_eye' | 'tooth_bulb';
@@ -147,6 +157,7 @@ export interface GameSimulationState {
 
   // Full 21-Day Dialogue & Appendix P1-P5 tracking
   milaTalkCountToday: number;
+  pukhlyaTalkCountToday: number;
   daysSinceDiaryOpened: number;
   diaryOpenedToday: boolean;
   diaryTypoTriggered: boolean;
@@ -155,6 +166,14 @@ export interface GameSimulationState {
   day20EyeChoice: 'hug' | 'step_back' | null;
   day21SeventhSpoken: boolean;
   visitedLateAtNight: boolean;
+
+  // Interiors, Post & Third House specification state
+  interiorVisits: Record<InteriorId, number>;
+  inspectedInteriorItems: string[];
+  roLetterSentToday: boolean;
+  roLetterReplyPending: boolean;
+  roReplyReceivedDay: number | null;
+  pukhlyaToothJar: boolean;
 }
 
 export interface ChapterMeta {
@@ -177,6 +196,11 @@ export type InteractionTargetKind =
   | 'cellar'
   | 'bus_stop'
   | 'greenhouse'
+  | 'hero_house'
+  | 'mila_house'
+  | 'pukhlya_house'
+  | 'barn'
+  | 'third_house'
   | 'giant_eye';
 
 export interface ActiveDialogue {
@@ -184,9 +208,29 @@ export interface ActiveDialogue {
   speakerName: string;
   lines: string[];
   isVoiceLetter?: boolean;
+  beeEchoText?: string;
   choice?: {
     prompt: string;
     optionA: { label: string; action: string };
     optionB: { label: string; action: string };
   };
 }
+
+export type HudPatternId = 'triangle' | 'star' | 'circle' | 'decoy';
+
+export interface WorldPromptData {
+  visible: boolean;
+  screenX: number;
+  screenY: number;
+  label: string;
+  kind?: InteractionTargetKind;
+  id?: number;
+}
+
+export interface MinimapDot {
+  id: string;
+  nx: number; // -1..1
+  nz: number; // -1..1
+  kind: 'player' | 'plot' | 'pond' | 'coop' | 'mila' | 'mailbox' | 'cellar';
+}
+

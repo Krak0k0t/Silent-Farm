@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Flame,
   Lock,
   Play,
@@ -10,12 +12,22 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { CHAPTERS } from '../game/gameLogic';
+import {
+  ALL_ARTIFACT_IDS,
+  CHAPTERS,
+  computeFarmHarmony,
+  getArtifactLoreEntry,
+  getDailyChoreSummary,
+  getDayLoreEcho,
+  getMeadowOmens,
+  paginateItems,
+} from '../game/gameLogic';
 import {
   ActiveDialogue,
   ArtifactId,
   ChapterId,
   DEFAULT_KEY_BINDINGS,
+  Difficulty,
   EndingType,
   GameSimulationState,
   GraphicsQuality,
@@ -26,25 +38,45 @@ import {
 import { LANGUAGES, UIStrings } from '../game/localization';
 import { audioEngine } from '../audio/AudioEngine';
 
-/* ---------- 1. Dialogue & Choice Modal ---------- */
+/* ---------- 1. Dialogue & Choice Modal (Single-Window Paginated) ---------- */
 export const DialogueModal: React.FC<{
   dialogue: ActiveDialogue;
   strings: UIStrings;
+  isMobile?: boolean;
   onChoice?: (action: string) => void;
   onClose: () => void;
-}> = ({ dialogue, strings, onChoice, onClose }) => {
+}> = ({ dialogue, strings, isMobile = false, onChoice, onClose }) => {
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    setPage(0);
+  }, [dialogue.speakerName, dialogue.lines]);
+
+  const pageSlice = paginateItems(dialogue.lines, page, 3);
+
   return (
-    <div className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-4 bg-black/45">
+    <div
+      className={`fixed inset-0 z-30 flex justify-center p-2.5 sm:p-4 bg-black/45 ${
+        isMobile ? 'items-start pt-16' : 'items-end sm:items-center'
+      }`}
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={dialogue.speakerName}
-        className="df-panel rounded-xl max-w-lg w-full p-5 sm:p-6 space-y-4"
+        className="df-panel rounded-lg max-w-lg w-full p-3.5 sm:p-4 space-y-2.5"
       >
-        <div className="flex items-center justify-between border-b border-amber-200/15 pb-3">
-          <div className="flex items-center gap-2.5">
-            {dialogue.isVoiceLetter && <Volume2 className="w-4 h-4 text-rose-300" />}
-            <h2 className="font-display text-lg text-amber-200">{dialogue.speakerName}</h2>
+        <div className="flex items-center justify-between border-b border-amber-200/15 pb-2">
+          <div className="flex items-center gap-2">
+            {dialogue.isVoiceLetter && <Volume2 className="w-3.5 h-3.5 text-rose-300" />}
+            <h2 className="font-display text-base sm:text-lg text-amber-200 leading-tight">
+              {dialogue.speakerName}
+            </h2>
+            {pageSlice.totalPages > 1 && (
+              <span className="text-[11px] font-mono text-amber-200/70 tabular-nums">
+                {pageSlice.page + 1}/{pageSlice.totalPages}
+              </span>
+            )}
           </div>
           {!dialogue.choice && (
             <button
@@ -61,25 +93,33 @@ export const DialogueModal: React.FC<{
           )}
         </div>
 
-        <div className="space-y-2.5 text-sm sm:text-base leading-relaxed text-amber-50/95">
-          {dialogue.lines.map((line, i) => (
+        <div className="space-y-1.5 text-xs sm:text-sm leading-snug text-amber-50/95">
+          {pageSlice.items.map((line, i) => (
             <p key={i} className={dialogue.isVoiceLetter ? 'italic text-rose-100/90' : ''}>
               {line}
             </p>
           ))}
+          {dialogue.beeEchoText && pageSlice.page === 0 && (
+            <p
+              data-testid="bee-echo-whisper"
+              className="text-[11px] italic text-amber-300/75 border-l-2 border-amber-400/35 pl-2"
+            >
+              …{dialogue.beeEchoText}
+            </p>
+          )}
         </div>
 
-        {dialogue.choice ? (
-          <div className="pt-2 space-y-2.5">
-            <p className="text-xs text-amber-200/80 font-display">{dialogue.choice.prompt}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {dialogue.choice && !pageSlice.hasNext ? (
+          <div className="pt-1.5 space-y-2 border-t border-amber-200/10">
+            <p className="text-xs text-amber-200/85 font-display">{dialogue.choice.prompt}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   audioEngine.playUiClick();
                   onChoice?.(dialogue.choice!.optionA.action);
                 }}
-                className="df-btn df-btn-primary rounded-lg py-2.5 px-4 text-xs"
+                className="df-btn df-btn-primary rounded-md py-2 px-3 text-xs"
               >
                 {dialogue.choice.optionA.label}
               </button>
@@ -89,24 +129,73 @@ export const DialogueModal: React.FC<{
                   audioEngine.playUiClick();
                   onChoice?.(dialogue.choice!.optionB.action);
                 }}
-                className="df-btn rounded-lg py-2.5 px-4 text-xs border border-amber-300/40 bg-black/35 text-amber-100"
+                className="df-btn rounded-md py-2 px-3 text-xs border border-amber-300/40 bg-black/35 text-amber-100"
               >
                 {dialogue.choice.optionB.label}
               </button>
             </div>
+            {pageSlice.hasPrev && (
+              <div className="flex justify-start">
+                <button
+                  type="button"
+                  data-testid="modal-back-btn"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setPage((p) => Math.max(0, p - 1));
+                  }}
+                  className="df-btn rounded-md py-1 px-2.5 text-[11px] border border-amber-200/20 bg-black/30 text-amber-100/80 flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  {strings.backLabel}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
-          <div className="flex justify-end pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playUiClick();
-                onClose();
-              }}
-              className="df-btn df-btn-primary rounded-lg py-2 px-5 text-xs"
-            >
-              {strings.close}
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-200/10">
+            <div>
+              {pageSlice.hasPrev && (
+                <button
+                  type="button"
+                  data-testid="modal-back-btn"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setPage((p) => Math.max(0, p - 1));
+                  }}
+                  className="df-btn rounded-md py-1.5 px-3 text-xs border border-amber-200/25 bg-black/35 text-amber-100 flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  {strings.backLabel}
+                </button>
+              )}
+            </div>
+            <div>
+              {pageSlice.hasNext ? (
+                <button
+                  type="button"
+                  data-testid="modal-next-btn"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setPage((p) => p + 1);
+                  }}
+                  className="df-btn df-btn-primary rounded-md py-1.5 px-4 text-xs flex items-center gap-1"
+                >
+                  {strings.nextLabel}
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onClose();
+                  }}
+                  className="df-btn df-btn-primary rounded-md py-1.5 px-4 text-xs"
+                >
+                  {strings.close}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -114,22 +203,43 @@ export const DialogueModal: React.FC<{
   );
 };
 
-/* ---------- 2. Diary / Journal Modal ---------- */
+/* ---------- 2. Diary / Journal Modal (Paginated + Compact Chore Tracker) ---------- */
 export const DiaryModal: React.FC<{
   sim: GameSimulationState;
   strings: UIStrings;
+  language?: LanguageCode;
   onClose: () => void;
-}> = ({ sim, strings, onClose }) => {
+}> = ({ sim, strings, language, onClose }) => {
+  const [page, setPage] = useState(0);
+  const reversedEntries = [...sim.diary].reverse();
+  const pageSlice = paginateItems(reversedEntries, page, 3);
+  const chores = getDailyChoreSummary(sim);
+  const omen = getMeadowOmens(sim);
+  const harmony = computeFarmHarmony(sim);
+  const isRu = language ? language === 'ru' || language === 'uk' : strings.newGame === 'Новая игра';
+  const loreEcho = getDayLoreEcho(sim, isRu);
+
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-black/55">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={strings.journal}
-        className="df-panel rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[80vh] flex flex-col"
+        className="df-panel rounded-lg max-w-lg w-full p-3.5 sm:p-4 space-y-2"
       >
-        <div className="flex items-center justify-between border-b border-amber-200/15 pb-3">
-          <h2 className="font-display text-xl text-amber-200">{strings.journal}</h2>
+        <div className="flex items-center justify-between border-b border-amber-200/15 pb-1.5">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-lg text-amber-200 leading-tight">{strings.journal}</h2>
+            <span className="text-[11px] font-mono text-amber-200/70 tabular-nums">
+              {pageSlice.page + 1}/{pageSlice.totalPages}
+            </span>
+            <span
+              data-testid="farm-harmony-badge"
+              className="px-1.5 py-0.5 rounded bg-emerald-950/50 border border-emerald-400/25 text-[10px] font-mono text-emerald-200 tabular-nums"
+            >
+              {isRu ? harmony.labelRu : harmony.labelEn} · {harmony.score}%
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -142,14 +252,50 @@ export const DiaryModal: React.FC<{
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="df-scroll overflow-y-auto space-y-3 pr-1">
-          {[...sim.diary].reverse().map((entry, idx) => (
-            <div key={idx} className="p-3 rounded-lg bg-black/30 border border-amber-200/15">
-              <div className="text-[11px] font-display text-amber-300/80 mb-1 tabular-nums">
+
+        {/* Compact Daily Chore & Lore Tracker Strip */}
+        <div className="grid grid-cols-4 gap-1.5 text-[11px] font-mono text-center tabular-nums">
+          <div className="px-1.5 py-1 rounded bg-black/30 border border-amber-200/15 text-amber-100/90">
+            {strings.chorePlotsLabel} {chores.wateredOrReadyPlots}/{Math.max(chores.totalPlantedPlots, 1)}
+          </div>
+          <div className="px-1.5 py-1 rounded bg-black/30 border border-amber-200/15 text-amber-100/90">
+            {strings.choreHensLabel} {chores.fedChickens ? '✓' : '—'}
+          </div>
+          <div className="px-1.5 py-1 rounded bg-black/30 border border-amber-200/15 text-amber-100/90">
+            {strings.chorePondLabel} {chores.fishedPond ? '✓' : '—'}
+          </div>
+          <div className="px-1.5 py-1 rounded bg-black/30 border border-amber-200/15 text-amber-200">
+            ★ {chores.artifactsUnlocked}/8
+          </div>
+        </div>
+
+        {/* Compact Meadow Omen / Quest Whisper */}
+        <div
+          data-testid="meadow-omen-banner"
+          className="px-2.5 py-1.5 rounded bg-amber-950/35 border border-amber-300/20 text-[11px] text-amber-100/90 leading-snug flex items-start gap-1.5"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+          <span>
+            <strong className="text-amber-200 font-semibold">{strings.omenLabel}:</strong>{' '}
+            {isRu ? omen.textRu : omen.textEn}
+          </span>
+        </div>
+
+        <div
+          data-testid="lore-echo-strip"
+          className="px-2.5 py-1 rounded bg-black/25 border border-amber-200/10 text-[10.5px] italic text-amber-100/75 leading-snug"
+        >
+          {loreEcho}
+        </div>
+
+        <div className="space-y-2">
+          {pageSlice.items.map((entry, idx) => (
+            <div key={idx} className="p-2.5 rounded-md bg-black/30 border border-amber-200/15">
+              <div className="text-[11px] font-display text-amber-300/85 mb-0.5 tabular-nums">
                 {strings.dayLabel} {entry.day}
               </div>
               <p
-                className={`text-sm leading-relaxed ${
+                className={`text-xs sm:text-sm leading-snug ${
                   entry.day === 12 && entry.text.includes('Thank you for waiting')
                     ? 'italic font-display text-rose-200'
                     : entry.uncanny
@@ -162,12 +308,55 @@ export const DiaryModal: React.FC<{
             </div>
           ))}
         </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-200/15">
+          <div className="flex items-center gap-1.5">
+            {pageSlice.hasPrev && (
+              <button
+                type="button"
+                data-testid="modal-back-btn"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setPage((p) => Math.max(0, p - 1));
+                }}
+                className="df-btn rounded-md py-1.5 px-3 text-xs border border-amber-300/30 bg-black/35 text-amber-100 flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                {strings.backLabel}
+              </button>
+            )}
+            {pageSlice.hasNext && (
+              <button
+                type="button"
+                data-testid="modal-next-btn"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setPage((p) => p + 1);
+                }}
+                className="df-btn df-btn-primary rounded-md py-1.5 px-3 text-xs flex items-center gap-1"
+              >
+                {strings.nextLabel}
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              onClose();
+            }}
+            className="df-btn rounded-md py-1.5 px-3.5 text-xs border border-amber-300/30 bg-black/35 text-amber-100"
+          >
+            {strings.close}
+          </button>
+        </div>
       </div>
     </div>
   );
 };
 
-/* ---------- 3. Evening Knitting & Candle Modal ---------- */
+/* ---------- 3. Evening Knitting & Candle Modal (Compact Single-Screen) ---------- */
 export const KnittingModal: React.FC<{
   sim: GameSimulationState;
   strings: UIStrings;
@@ -179,15 +368,15 @@ export const KnittingModal: React.FC<{
   const initialChar = (sim.playerName[0] || 'G').toUpperCase();
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-black/60">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={strings.eveningTitle}
-        className="df-panel rounded-xl max-w-md w-full p-6 space-y-5"
+        className="df-panel rounded-lg max-w-md w-full p-3.5 sm:p-4 space-y-2.5"
       >
-        <div className="flex items-center justify-between border-b border-amber-200/15 pb-3">
-          <h2 className="font-display text-xl text-amber-200">{strings.eveningTitle}</h2>
+        <div className="flex items-center justify-between border-b border-amber-200/15 pb-2">
+          <h2 className="font-display text-lg text-amber-200">{strings.eveningTitle}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -198,13 +387,13 @@ export const KnittingModal: React.FC<{
           </button>
         </div>
 
-        {/* 21-Row Sweater Grid */}
-        <div className="p-4 rounded-xl bg-black/35 border border-amber-200/20 space-y-2">
-          <div className="flex justify-between text-xs text-amber-200/80 tabular-nums">
+        {/* 21-Row Compact Sweater Grid */}
+        <div className="p-2.5 rounded-lg bg-black/35 border border-amber-200/20 space-y-1.5">
+          <div className="flex justify-between text-xs text-amber-200/85 tabular-nums">
             <span>{strings.sweaterRows}</span>
             <span>{sim.sweaterRows} / 21</span>
           </div>
-          <div className="flex flex-col-reverse gap-1">
+          <div className="flex flex-col-reverse gap-[2px]">
             {rows.map((r) => {
               const knitted = r < sim.sweaterRows;
               const mat = sim.sweaterMaterials[r];
@@ -214,7 +403,7 @@ export const KnittingModal: React.FC<{
               return (
                 <div
                   key={r}
-                  className={`h-2.5 rounded-sm transition-all flex items-center justify-center text-[9px] font-display ${
+                  className={`h-1.5 rounded-sm transition-all flex items-center justify-center text-[8px] leading-none font-display ${
                     knitted
                       ? isBorrowedRow11
                         ? 'bg-indigo-300/80 border border-indigo-200/45 text-black font-bold'
@@ -230,19 +419,19 @@ export const KnittingModal: React.FC<{
             })}
           </div>
           {sim.sweaterRows >= 21 ? (
-            <p className="text-xs italic text-amber-200/95 pt-1 text-center">
+            <p className="text-[11px] italic text-amber-200/95 text-center">
               Row 21 · Mila says: “Ready? Put it on.”
             </p>
           ) : (
             sim.sweaterRows >= 17 && (
-              <p className="text-xs italic text-rose-200/85 pt-1 text-center">
+              <p className="text-[11px] italic text-rose-200/85 text-center">
                 Row 17 spells “{initialChar}” in the stitches.
               </p>
             )
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             disabled={sim.knittedToday || sim.sweaterRows >= 21}
@@ -250,7 +439,7 @@ export const KnittingModal: React.FC<{
               audioEngine.playActionSfx('knit');
               onKnitRow();
             }}
-            className="df-btn rounded-lg py-2.5 px-4 text-xs border border-rose-300/45 bg-rose-950/45 text-rose-100 flex items-center justify-center gap-1.5 disabled:opacity-40"
+            className="df-btn rounded-md py-2 px-3 text-xs border border-rose-300/45 bg-rose-950/45 text-rose-100 flex items-center justify-center gap-1.5 disabled:opacity-40"
           >
             <Sparkles className="w-3.5 h-3.5" />
             {strings.knitRowBtn}
@@ -262,7 +451,7 @@ export const KnittingModal: React.FC<{
               audioEngine.playUiClick();
               onFinishEvening();
             }}
-            className="df-btn df-btn-primary rounded-lg py-2.5 px-4 text-xs flex items-center justify-center gap-1.5"
+            className="df-btn df-btn-primary rounded-md py-2 px-3 text-xs flex items-center justify-center gap-1.5"
           >
             <Flame className="w-3.5 h-3.5" />
             {strings.blowCandleBtn}
@@ -273,49 +462,51 @@ export const KnittingModal: React.FC<{
   );
 };
 
-/* ---------- 4. Chapter Select & Artifact Shelf ---------- */
+/* ---------- 4. Chapter Select & Artifact Shelf (2-Page Compact Switch) ---------- */
 export const ChapterSelectModal: React.FC<{
   strings: UIStrings;
   saveProgress: SaveProgress;
   onSelectChapter: (ch: ChapterId) => void;
   onClose: () => void;
 }> = ({ strings, saveProgress, onSelectChapter, onClose }) => {
-  const allArtifacts: ArtifactId[] = [
-    'pink_seedling',
-    'seventh_feather',
-    'aunt_ro_tape',
-    'giant_tooth',
-    'mask_ribbon',
-    'cellar_key',
-    'knitted_sweater',
-    'meadow_eye',
-  ];
+  const [page, setPage] = useState(0);
+  const [selectedArtifact, setSelectedArtifact] = useState<ArtifactId>(ALL_ARTIFACT_IDS[0]);
+  const isRu = /[а-яё]/i.test(strings.artifactsShelf);
+  const selectedOwned = saveProgress.artifacts.includes(selectedArtifact);
+  const selectedLore = getArtifactLoreEntry(selectedArtifact, isRu);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/65">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 bg-black/65">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={strings.chapterSelect}
-        className="df-panel rounded-xl max-w-3xl w-full p-6 space-y-5 max-h-[88vh] flex flex-col"
+        className="df-panel rounded-lg max-w-2xl w-full p-3.5 sm:p-4 space-y-2.5"
       >
-        <div className="flex items-center justify-between border-b border-amber-200/15 pb-3">
-          <h2 className="font-display text-xl sm:text-2xl text-amber-200">{strings.chapterSelect}</h2>
+        <div className="flex items-center justify-between border-b border-amber-200/15 pb-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-lg sm:text-xl text-amber-200 leading-tight">
+              {page === 0 ? strings.chapterSelect : strings.artifactsShelf}
+            </h2>
+            <span className="text-[11px] font-mono text-amber-200/70 tabular-nums">
+              {page + 1}/2
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => {
               audioEngine.playUiClick();
               onClose();
             }}
-            className="df-btn p-1.5 rounded text-amber-100/75"
+            className="df-btn p-1 rounded text-amber-100/75"
             aria-label={strings.close}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {page === 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {CHAPTERS.map((ch) => {
               const unlocked = saveProgress.unlockedChapters.includes(ch.id);
               const completed = saveProgress.completedChapters.includes(ch.id);
@@ -330,85 +521,187 @@ export const ChapterSelectModal: React.FC<{
                     audioEngine.playStartChime();
                     onSelectChapter(ch.id);
                   }}
-                  className={`text-left p-4 rounded-xl border transition-colors duration-150 ${
+                  className={`text-left p-2.5 rounded-md border transition-colors duration-150 ${
                     unlocked
                       ? 'df-btn border-amber-300/35 bg-black/35 hover:bg-amber-950/35'
                       : 'border-white/10 bg-black/25 cursor-not-allowed'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-display text-sm text-amber-100">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-display text-xs sm:text-sm text-amber-100 truncate">
                       {unlocked ? meta.title : `${strings.statusLocked} · ${ch.number}`}
                     </span>
                     {completed ? (
-                      <span className="text-[11px] text-emerald-300 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="text-[10px] text-emerald-300 flex items-center gap-0.5 shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
                         {strings.statusCompleted}
                       </span>
                     ) : unlocked ? (
-                      <span className="text-[11px] text-amber-300">{strings.statusUnlocked}</span>
+                      <span className="text-[10px] text-amber-300 shrink-0">{strings.statusUnlocked}</span>
                     ) : (
-                      <Lock className="w-3.5 h-3.5 text-amber-100/40" />
+                      <Lock className="w-3 h-3 text-amber-100/40 shrink-0" />
                     )}
                   </div>
-                  <p className="text-xs text-amber-100/65 mt-1">
+                  <p className="text-[11px] text-amber-100/65 mt-0.5 truncate">
                     {unlocked ? meta.subtitle : strings.lockedSpoilerFree}
                   </p>
                 </button>
               );
             })}
           </div>
-
-          {/* Testimony & Artifact Shelf */}
-          <div className="pt-3 border-t border-amber-200/15 space-y-2.5">
-            <h3 className="font-display text-sm text-amber-200 flex items-center gap-2">
-              <Award className="w-4 h-4 text-amber-300" />
-              {strings.artifactsShelf}
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {allArtifacts.map((art) => {
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-amber-200/80">
+              <span className="flex items-center gap-1.5 font-display">
+                <Award className="w-3.5 h-3.5 text-amber-300" />
+                {strings.artifactsShelf}
+              </span>
+              <span className="font-mono text-[11px] tabular-nums">
+                {saveProgress.artifacts.length} / {ALL_ARTIFACT_IDS.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {ALL_ARTIFACT_IDS.map((art) => {
                 const owned = saveProgress.artifacts.includes(art);
+                const selected = selectedArtifact === art;
                 return (
-                  <div
+                  <button
                     key={art}
-                    className={`p-2.5 rounded-lg border text-xs text-center ${
-                      owned
-                        ? 'border-amber-300/45 bg-amber-950/30 text-amber-100'
-                        : 'border-white/10 bg-black/25 text-amber-100/35'
+                    type="button"
+                    data-testid={`artifact-tile-${art}`}
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      setSelectedArtifact(art);
+                    }}
+                    className={`p-2 rounded-md border text-xs text-center transition-colors duration-150 ${
+                      selected
+                        ? 'border-amber-300 bg-amber-900/40 text-amber-50 ring-1 ring-amber-300/60'
+                        : owned
+                        ? 'border-amber-300/40 bg-amber-950/25 text-amber-100 hover:bg-amber-950/40'
+                        : 'border-white/10 bg-black/25 text-amber-100/45 hover:border-amber-200/25'
                     }`}
                   >
-                    {owned ? strings.artifacts[art] : '???'}
-                  </div>
+                    <span className="block truncate">{owned ? strings.artifacts[art] : '???'}</span>
+                  </button>
                 );
               })}
             </div>
+            <div
+              data-testid="artifact-lore-card"
+              className="rounded-md border border-amber-200/20 bg-black/35 px-3 py-2 text-xs leading-snug"
+            >
+              <div className="flex items-center justify-between gap-2 mb-0.5">
+                <span className="font-display text-amber-200">
+                  {selectedOwned ? strings.artifacts[selectedArtifact] : '???'}
+                </span>
+                <span
+                  className={`text-[10px] uppercase tracking-wider font-mono ${
+                    selectedOwned ? 'text-emerald-300/90' : 'text-amber-300/75'
+                  }`}
+                >
+                  {selectedOwned
+                    ? isRu
+                      ? 'найдено'
+                      : 'found'
+                    : isRu
+                    ? 'подсказка'
+                    : 'clue'}
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-100/80">
+                {selectedOwned ? selectedLore.lore : selectedLore.hint}
+              </p>
+            </div>
           </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-200/15">
+          <div>
+            {page === 0 ? (
+              <button
+                type="button"
+                data-testid="modal-next-btn"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setPage(1);
+                }}
+                className="df-btn df-btn-primary rounded-md py-1.5 px-3 text-xs flex items-center gap-1"
+              >
+                {strings.nextLabel}
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="modal-back-btn"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setPage(0);
+                }}
+                className="df-btn df-btn-primary rounded-md py-1.5 px-3 text-xs flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                {strings.backLabel}
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              onClose();
+            }}
+            className="df-btn rounded-md py-1.5 px-3.5 text-xs border border-amber-300/30 bg-black/35 text-amber-100"
+          >
+            {strings.close}
+          </button>
         </div>
       </div>
     </div>
   );
 };
 
-/* ---------- 5. Settings & Key/Mouse Rebinding Modal ---------- */
+/* ---------- 5. Settings & Key/Mouse Rebinding Modal (Compact 2-Page Switch) ---------- */
 export const SettingsModal: React.FC<{
   strings: UIStrings;
   language: LanguageCode;
+  difficulty: Difficulty;
   graphics: GraphicsQuality;
   bindings: KeyBindings;
+  reducedShake: boolean;
+  uiScale: number;
+  highContrast: boolean;
+  dreadOverride: number | null;
   onChangeLanguage: (l: LanguageCode) => void;
+  onChangeDifficulty: (d: Difficulty) => void;
   onChangeGraphics: (g: GraphicsQuality) => void;
   onChangeBindings: (b: KeyBindings) => void;
+  onChangeReducedShake: (v: boolean) => void;
+  onChangeUiScale: (v: number) => void;
+  onChangeHighContrast: (v: boolean) => void;
+  onChangeDreadOverride: (v: number | null) => void;
   onClose: () => void;
 }> = ({
   strings,
   language,
+  difficulty,
   graphics,
   bindings,
+  reducedShake,
+  uiScale,
+  highContrast,
+  dreadOverride,
   onChangeLanguage,
+  onChangeDifficulty,
   onChangeGraphics,
   onChangeBindings,
+  onChangeReducedShake,
+  onChangeUiScale,
+  onChangeHighContrast,
+  onChangeDreadOverride,
   onClose,
 }) => {
+  const [page, setPage] = useState(0);
   const [listeningField, setListeningField] = useState<keyof KeyBindings | null>(null);
   const [audioState, setAudioState] = useState(() => audioEngine.getState());
 
@@ -441,182 +734,371 @@ export const SettingsModal: React.FC<{
   }, [listeningField, bindings, onChangeBindings]);
 
   const bindingRows: Array<{ key: keyof KeyBindings; label: string }> = [
-    { key: 'moveForward', label: 'Forward' },
-    { key: 'moveBackward', label: 'Backward' },
+    { key: 'moveForward', label: 'Fwd' },
+    { key: 'moveBackward', label: 'Back' },
     { key: 'moveLeft', label: 'Left' },
     { key: 'moveRight', label: 'Right' },
-    { key: 'jump', label: 'Jump' },
-    { key: 'interact', label: 'Interact' },
+    { key: 'jump', label: strings.jumpAction },
+    { key: 'interact', label: strings.interactAction },
     { key: 'recenterCamera', label: strings.recenterCam },
     { key: 'journal', label: strings.journal },
     { key: 'pause', label: strings.pause },
   ];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/65">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 bg-black/65">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={strings.settings}
-        className="df-panel rounded-xl max-w-xl w-full p-6 space-y-5 max-h-[88vh] flex flex-col"
+        className="wi-panel rounded-lg max-w-xl w-full p-3.5 sm:p-4 space-y-2.5"
       >
-        <div className="flex items-center justify-between border-b border-amber-200/15 pb-3">
-          <h2 className="font-display text-xl text-amber-200">{strings.settings}</h2>
+        <div className="flex items-center justify-between border-b border-amber-200/15 pb-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-lg text-amber-200 wi-text-shadow leading-tight">
+              {strings.settings}
+            </h2>
+            <span className="text-[11px] font-mono text-amber-200/70 tabular-nums">
+              {page + 1}/2
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => {
               audioEngine.playUiClick();
               onClose();
             }}
-            className="df-btn p-1.5 rounded text-amber-100/75"
+            className="wi-btn p-1 rounded text-amber-100/75"
             aria-label={strings.close}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="df-scroll overflow-y-auto space-y-5 pr-1">
-          {/* Language & Graphics */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-display text-amber-200/80 block">
-                {strings.languageLabel}
-              </label>
-              <select
-                value={language}
-                onChange={(e) => {
-                  audioEngine.playUiClick();
-                  onChangeLanguage(e.target.value as LanguageCode);
-                }}
-                className="w-full df-panel-soft rounded-lg px-3 py-2 text-xs text-amber-100 border border-amber-300/35"
-              >
-                {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code} className="bg-[#181526]">
-                    {l.label}
-                  </option>
-                ))}
-              </select>
+        {page === 0 ? (
+          <div className="space-y-2.5">
+            {/* Language & Graphics */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] font-display text-amber-200/80 block">
+                  {strings.languageLabel}
+                </label>
+                <select
+                  value={language}
+                  onChange={(e) => {
+                    audioEngine.playUiClick();
+                    onChangeLanguage(e.target.value as LanguageCode);
+                  }}
+                  className="w-full wi-panel-soft rounded-md px-2.5 py-1.5 text-xs text-amber-100 border border-amber-300/35"
+                >
+                  {LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code} className="bg-[#181526]">
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-display text-amber-200/80">
+                  {strings.graphicsLabel}
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiClick();
+                        onChangeGraphics(g);
+                      }}
+                      className={`py-1.5 px-1 rounded text-[11px] font-display border ${
+                        graphics === g
+                          ? 'bg-amber-500/25 border-amber-300 text-amber-100'
+                          : 'border-amber-200/15 bg-black/30 text-amber-100/65'
+                      }`}
+                    >
+                      {strings.graphics[g]}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-display text-amber-200/80">{strings.graphicsLabel}</div>
-              <div className="grid grid-cols-4 gap-1">
-                {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((g) => (
+            {/* Audio Volumes */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-amber-200/15">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-amber-200/80 flex justify-between">
+                  <span>{strings.musicVolume}</span>
+                  <span className="tabular-nums">{Math.round(audioState.musicVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={audioState.musicVolume}
+                  onChange={(e) => {
+                    audioEngine.playSliderRustle();
+                    audioEngine.setMusicVolume(Number(e.target.value));
+                  }}
+                  className="w-full accent-amber-400"
+                />
+              </div>
+
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-amber-200/80 flex justify-between">
+                  <span>{strings.ambientVolume}</span>
+                  <span className="tabular-nums">{Math.round(audioState.ambientVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={audioState.ambientVolume}
+                  onChange={(e) => {
+                    audioEngine.playSliderRustle();
+                    audioEngine.setAmbientVolume(Number(e.target.value));
+                  }}
+                  className="w-full accent-amber-400"
+                />
+              </div>
+            </div>
+
+            {/* Difficulty & Quick Accessibility Toggles */}
+            <div className="space-y-2 pt-2 border-t border-amber-200/15">
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['story', 'classic', 'dread'] as Difficulty[]).map((d) => (
                   <button
-                    key={g}
+                    key={d}
                     type="button"
                     onClick={() => {
                       audioEngine.playUiClick();
-                      onChangeGraphics(g);
+                      onChangeDifficulty(d);
                     }}
-                    className={`py-2 px-1 rounded text-[11px] font-display border ${
-                      graphics === g
+                    className={`py-1.5 px-2 rounded text-xs font-display border ${
+                      difficulty === d
                         ? 'bg-amber-500/25 border-amber-300 text-amber-100'
                         : 'border-amber-200/15 bg-black/30 text-amber-100/65'
                     }`}
                   >
-                    {strings.graphics[g]}
+                    {strings.difficulties[d]}
                   </button>
                 ))}
               </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onChangeReducedShake(!reducedShake);
+                  }}
+                  className={`wi-btn flex items-center justify-between px-2.5 py-1.5 rounded-md border text-[11px] ${
+                    reducedShake
+                      ? 'border-emerald-300/60 bg-emerald-950/50 text-emerald-100'
+                      : 'border-amber-200/20 bg-black/30 text-amber-100/80'
+                  }`}
+                >
+                  <span className="truncate">{strings.reducedShakeLabel}</span>
+                  <span className="font-display text-[10px] uppercase ml-1">
+                    {reducedShake ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onChangeHighContrast(!highContrast);
+                  }}
+                  className={`wi-btn flex items-center justify-between px-2.5 py-1.5 rounded-md border text-[11px] ${
+                    highContrast
+                      ? 'border-amber-300/65 bg-amber-950/50 text-amber-100'
+                      : 'border-amber-200/20 bg-black/30 text-amber-100/80'
+                  }`}
+                >
+                  <span className="truncate">{strings.highContrastLabel}</span>
+                  <span className="font-display text-[10px] uppercase ml-1">
+                    {highContrast ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
-
-          {/* Audio Volumes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-amber-200/15">
-            <div className="space-y-1">
-              <div className="text-xs text-amber-200/80 flex justify-between">
-                <span>{strings.musicVolume}</span>
-                <span className="tabular-nums">{Math.round(audioState.musicVolume * 100)}%</span>
+        ) : (
+          <div className="space-y-2.5">
+            {/* UI Scale & Dread Test */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <div className="text-[11px] text-amber-200/80 flex justify-between">
+                  <span>{strings.uiScaleLabel}</span>
+                  <span className="tabular-nums">{Math.round(uiScale * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.8}
+                  max={1.5}
+                  step={0.05}
+                  value={uiScale}
+                  aria-label={strings.uiScaleLabel}
+                  onChange={(e) => onChangeUiScale(Number(e.target.value))}
+                  className="w-full accent-amber-400"
+                />
               </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioState.musicVolume}
-                onChange={(e) => {
-                  audioEngine.playSliderRustle();
-                  audioEngine.setMusicVolume(Number(e.target.value));
-                }}
-                className="w-full accent-amber-400"
-              />
-            </div>
 
-            <div className="space-y-1">
-              <div className="text-xs text-amber-200/80 flex justify-between">
-                <span>{strings.ambientVolume}</span>
-                <span className="tabular-nums">{Math.round(audioState.ambientVolume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioState.ambientVolume}
-                onChange={(e) => {
-                  audioEngine.playSliderRustle();
-                  audioEngine.setAmbientVolume(Number(e.target.value));
-                }}
-                className="w-full accent-amber-400"
-              />
-            </div>
-          </div>
-
-          {/* Key & Mouse Rebinding */}
-          <div className="space-y-2.5 pt-2 border-t border-amber-200/15">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-xs text-amber-200">{strings.keyBindings}</h3>
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  onChangeBindings(DEFAULT_KEY_BINDINGS);
-                }}
-                className="text-xs text-amber-300/80 hover:text-amber-200 flex items-center gap-1"
-              >
-                <RotateCcw className="w-3 h-3" />
-                {strings.resetDefaults}
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {bindingRows.map((row) => {
-                const isListening = listeningField === row.key;
-                return (
-                  <div
-                    key={row.key}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-black/30 border border-amber-200/15 text-xs"
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-amber-200/85">
+                  <span className="font-display">{strings.dreadTestLabel}</span>
+                  <span className="tabular-nums font-mono text-amber-100">
+                    {dreadOverride === null ? strings.dreadAutoLabel : dreadOverride.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={dreadOverride ?? 0}
+                  aria-label={strings.dreadTestLabel}
+                  onChange={(e) => onChangeDreadOverride(Number(e.target.value))}
+                  className="w-full accent-amber-400"
+                />
+                <div className="grid grid-cols-5 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      onChangeDreadOverride(null);
+                    }}
+                    className={`py-0.5 px-1 rounded text-[10px] font-display border ${
+                      dreadOverride === null
+                        ? 'bg-amber-500/25 border-amber-300 text-amber-100'
+                        : 'border-amber-200/15 bg-black/30 text-amber-100/70'
+                    }`}
                   >
-                    <span className="text-amber-100/80">{row.label}</span>
+                    {strings.dreadAutoLabel}
+                  </button>
+                  {[0, 0.55, 0.85, 1].map((preset) => (
                     <button
+                      key={preset}
                       type="button"
                       onClick={() => {
                         audioEngine.playUiClick();
-                        setListeningField(row.key);
+                        onChangeDreadOverride(preset);
                       }}
-                      className={`px-2.5 py-1 rounded border font-mono text-[11px] ${
-                        isListening
-                          ? 'border-rose-300 bg-rose-900/40 text-rose-100'
-                          : 'border-amber-300/35 bg-amber-950/35 text-amber-200'
+                      className={`py-0.5 px-1 rounded text-[10px] font-mono border ${
+                        dreadOverride !== null && Math.abs(dreadOverride - preset) < 0.01
+                          ? 'bg-amber-500/25 border-amber-300 text-amber-100'
+                          : 'border-amber-200/15 bg-black/30 text-amber-100/70'
                       }`}
                     >
-                      {isListening ? '...' : bindings[row.key]}
+                      {preset.toFixed(2)}
                     </button>
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+              </div>
             </div>
-            {listeningField && (
-              <p className="text-xs text-rose-200 text-center">{strings.pressKeyToBind}</p>
+
+            {/* Key & Mouse Rebinding (Compact 3-Col Grid) */}
+            <div className="space-y-1.5 pt-2 border-t border-amber-200/15">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-xs text-amber-200">{strings.keyBindings}</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    onChangeBindings(DEFAULT_KEY_BINDINGS);
+                  }}
+                  className="text-[11px] text-amber-300/80 hover:text-amber-200 flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  {strings.resetDefaults}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {bindingRows.map((row) => {
+                  const isListening = listeningField === row.key;
+                  return (
+                    <div
+                      key={row.key}
+                      className="flex items-center justify-between px-2 py-1 rounded bg-black/30 border border-amber-200/15 text-[11px]"
+                    >
+                      <span className="text-amber-100/80 truncate mr-1">{row.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playUiClick();
+                          setListeningField(row.key);
+                        }}
+                        className={`px-1.5 py-0.5 rounded border font-mono text-[10px] shrink-0 ${
+                          isListening
+                            ? 'border-rose-300 bg-rose-900/40 text-rose-100'
+                            : 'border-amber-300/35 bg-amber-950/35 text-amber-200'
+                        }`}
+                      >
+                        {isListening ? '...' : bindings[row.key]}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {listeningField && (
+                <p className="text-[11px] text-rose-200 text-center">{strings.pressKeyToBind}</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Pagination & Close Bar */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-amber-200/15">
+          <div>
+            {page === 0 ? (
+              <button
+                type="button"
+                data-testid="modal-next-btn"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setPage(1);
+                }}
+                className="df-btn df-btn-primary rounded-md py-1.5 px-3 text-xs flex items-center gap-1"
+              >
+                {strings.nextLabel}
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="modal-back-btn"
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setPage(0);
+                }}
+                className="df-btn df-btn-primary rounded-md py-1.5 px-3 text-xs flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                {strings.backLabel}
+              </button>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playUiClick();
+              onClose();
+            }}
+            className="df-btn rounded-md py-1.5 px-3.5 text-xs border border-amber-300/30 bg-black/35 text-amber-100"
+          >
+            {strings.close}
+          </button>
         </div>
       </div>
     </div>
   );
 };
 
-/* ---------- 6. Pause Modal ---------- */
+/* ---------- 6. Pause Modal (Tight Compact Stack) ---------- */
 export const PauseModal: React.FC<{
   strings: UIStrings;
   onResume: () => void;
@@ -635,18 +1117,18 @@ export const PauseModal: React.FC<{
   const [confirmChapters, setConfirmChapters] = useState(false);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-black/60">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={strings.pause}
-        className="df-panel rounded-xl max-w-sm w-full p-6 space-y-4"
+        className="df-panel rounded-lg max-w-xs w-full p-3.5 sm:p-4 space-y-2.5"
       >
         {confirmChapters ? (
           <>
-            <h2 className="font-display text-lg text-amber-200">{strings.confirmChapterTitle}</h2>
-            <p className="text-xs text-amber-100/80 leading-relaxed">{strings.confirmChapterBody}</p>
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <h2 className="font-display text-base text-amber-200">{strings.confirmChapterTitle}</h2>
+            <p className="text-xs text-amber-100/80 leading-snug">{strings.confirmChapterBody}</p>
+            <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -654,7 +1136,7 @@ export const PauseModal: React.FC<{
                   setConfirmChapters(false);
                   onOpenChapters();
                 }}
-                className="df-btn df-btn-primary rounded-lg py-2.5 px-3 text-xs"
+                className="df-btn df-btn-primary rounded-md py-2 px-3 text-xs"
               >
                 {strings.confirmYes}
               </button>
@@ -664,7 +1146,7 @@ export const PauseModal: React.FC<{
                   audioEngine.playUiClick();
                   setConfirmChapters(false);
                 }}
-                className="df-btn rounded-lg py-2.5 px-3 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                className="df-btn rounded-md py-2 px-3 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
               >
                 {strings.confirmNo}
               </button>
@@ -672,15 +1154,15 @@ export const PauseModal: React.FC<{
           </>
         ) : (
           <>
-            <h2 className="font-display text-2xl text-amber-200 text-center">{strings.pause}</h2>
-            <div className="flex flex-col gap-2.5">
+            <h2 className="font-display text-xl text-amber-200 text-center">{strings.pause}</h2>
+            <div className="flex flex-col gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   audioEngine.playUiClick();
                   onResume();
                 }}
-                className="df-btn df-btn-primary rounded-lg py-2.5 px-4 text-xs"
+                className="df-btn df-btn-primary rounded-md py-2 px-3 text-xs"
               >
                 {strings.resume}
               </button>
@@ -690,7 +1172,7 @@ export const PauseModal: React.FC<{
                   audioEngine.playUiClick();
                   setConfirmChapters(true);
                 }}
-                className="df-btn rounded-lg py-2.5 px-4 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                className="df-btn rounded-md py-2 px-3 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
               >
                 {strings.chapterSelect}
               </button>
@@ -700,7 +1182,7 @@ export const PauseModal: React.FC<{
                   audioEngine.playUiClick();
                   onOpenSettings();
                 }}
-                className="df-btn rounded-lg py-2.5 px-4 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                className="df-btn rounded-md py-2 px-3 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
               >
                 {strings.settings}
               </button>
@@ -710,7 +1192,7 @@ export const PauseModal: React.FC<{
                   audioEngine.playUiClick();
                   onRestartChapter();
                 }}
-                className="df-btn rounded-lg py-2.5 px-4 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                className="df-btn rounded-md py-2 px-3 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
               >
                 {strings.restartChapter}
               </button>
@@ -720,7 +1202,7 @@ export const PauseModal: React.FC<{
                   audioEngine.playUiClick();
                   onReturnTitle();
                 }}
-                className="df-btn rounded-lg py-2.5 px-4 text-xs border border-rose-300/30 bg-rose-950/35 text-rose-100"
+                className="df-btn rounded-md py-2 px-3 text-xs border border-rose-300/30 bg-rose-950/35 text-rose-100"
               >
                 {strings.mainMenu}
               </button>
@@ -732,7 +1214,7 @@ export const PauseModal: React.FC<{
   );
 };
 
-/* ---------- 7. Ending Screen (Harvest / Sweater / Seventh) ---------- */
+/* ---------- 7. Ending Screen (2-Page Compact Epilogue & Credits Roll) ---------- */
 export const EndingScreen: React.FC<{
   ending: EndingType;
   sim: GameSimulationState;
@@ -740,6 +1222,8 @@ export const EndingScreen: React.FC<{
   onPlayAgain: () => void;
   onOpenChapters: () => void;
 }> = ({ ending, sim, strings, onPlayAgain, onOpenChapters }) => {
+  const [page, setPage] = useState(0);
+
   const title =
     ending === 'seventh'
       ? strings.endingSeventhTitle
@@ -753,38 +1237,154 @@ export const EndingScreen: React.FC<{
         ? strings.endingSweaterBody
         : strings.endingHarvestBody;
 
+  const isRu = /[^\x00-\x7F]/.test(strings.gameTitle) && strings.gameTitle.includes('Тиха');
+
+  const epilogueSubtitle =
+    ending === 'seventh'
+      ? isRu
+        ? 'Автобус 17:00 тронулся вовремя. Воздух за окном пахнет настоящей травой.'
+        : 'The 17:00 bus departs on time. Beyond the glass, the meadow air smells faintly of clover.'
+      : ending === 'sweater'
+        ? isRu
+          ? 'Дверь погреба плотно притворена. Мила приколола маркерную улыбку на полочку.'
+          : 'The cellar latch rests warm and shut. Mila hung her marker-drawn smile beside the door.'
+        : isRu
+          ? 'Ни одна тень больше не тянется к калитке. Урожай убран до последнего стебелька.'
+          : 'Every shadow stands dutifully straight. The beds yield one final, attentive bloom.';
+
+  const creditsEntries = [
+    {
+      role: isRu ? 'Тётушка Ро' : 'Aunt Ro',
+      note:
+        ending === 'seventh'
+          ? isRu
+            ? 'Довязывает второй свитер (ряд 3 из 21)'
+            : 'Still knitting your second sweater (Row 3 of 21)'
+          : isRu
+            ? 'Ждёт к чаю у очага'
+            : 'Waiting beside the warm kettle',
+    },
+    {
+      role: isRu ? 'Мила (соседка)' : 'Mila Next Door',
+      note:
+        ending === 'sweater'
+          ? isRu
+            ? 'Улыбается без маски'
+            : 'Smiling without the porcelain mask'
+          : isRu
+            ? '25 фарфоровых чашек на полке'
+            : '25 porcelain cups aligned on her shelf',
+    },
+    {
+      role: isRu ? 'Дед Пухля' : 'Elder Pukhlya',
+      note: isRu ? '3 свечи и 3 улья в медовом углу' : 'Three tallow candles & three singing hives',
+    },
+    {
+      role: isRu ? 'Седьмая курица' : 'The Seventh Hen',
+      note:
+        ending === 'seventh'
+          ? isRu
+            ? 'Стояла у самой калитки автовокзала'
+            : 'Stood guard beside the pastel bus stop'
+          : isRu
+            ? 'Больше не смотрит в камеру'
+            : 'Never turns toward the lens again',
+    },
+    {
+      role: isRu ? 'Пластинки Поляны' : 'Meadow Gramophone',
+      note: 'Shadows Over the Fields · Something in the Dark · The Silent Farm · Garden Bounty',
+    },
+  ];
+
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-black/60">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="df-panel rounded-xl max-w-lg w-full p-7 space-y-5 text-center"
+        data-testid="ending-screen"
+        data-ending={ending}
+        className="df-panel rounded-lg max-w-lg w-full p-3.5 sm:p-5 space-y-3 text-center"
       >
-        <h2 className="font-display text-2xl sm:text-3xl text-amber-200">{title}</h2>
-        <p className="text-sm sm:text-base leading-relaxed text-amber-50/90">{body}</p>
-        {ending === 'seventh' && (
-          <p className="text-xs italic text-rose-200/85 border-t border-amber-200/15 pt-3">
-            {strings.endingSeventhPost}
-          </p>
-        )}
-
-        <div className="grid grid-cols-3 gap-2 pt-2 text-xs tabular-nums">
-          <div className="p-2.5 rounded-lg bg-black/35 border border-amber-200/15">
-            <div className="text-amber-200/60">{strings.dayLabel}</div>
-            <div className="font-display text-base text-amber-100">{sim.day}/21</div>
+        <div className="flex items-center justify-between border-b border-amber-200/15 pb-2 text-left">
+          <div>
+            <h2 className="font-display text-lg sm:text-xl text-amber-200 leading-tight">{title}</h2>
+            <p className="text-[11px] italic text-amber-200/75">{epilogueSubtitle}</p>
           </div>
-          <div className="p-2.5 rounded-lg bg-black/35 border border-amber-200/15">
-            <div className="text-amber-200/60">{strings.sweaterRows}</div>
-            <div className="font-display text-base text-amber-100">{sim.sweaterRows}/21</div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-black/35 border border-amber-200/15">
-            <div className="text-amber-200/60">{strings.harvestAction}</div>
-            <div className="font-display text-base text-amber-100">{sim.totalHarvested}</div>
-          </div>
+          <span className="text-[11px] font-mono text-amber-200/70 tabular-nums shrink-0 ml-2">
+            {page + 1}/2
+          </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-2">
+        {page === 0 ? (
+          <div className="space-y-2.5">
+            <p className="text-xs sm:text-sm leading-relaxed text-amber-50/90 text-left">{body}</p>
+
+            {ending === 'seventh' && (
+              <p className="text-[11px] italic text-rose-200/90 border-t border-amber-200/15 pt-2 text-left">
+                {strings.endingSeventhPost}
+              </p>
+            )}
+
+            <div className="grid grid-cols-4 gap-1.5 pt-1 text-[11px] tabular-nums">
+              <div className="p-2 rounded-md bg-black/35 border border-amber-200/15">
+                <div className="text-amber-200/60">{strings.dayLabel}</div>
+                <div className="font-display text-sm text-amber-100">{sim.day}/21</div>
+              </div>
+              <div className="p-2 rounded-md bg-black/35 border border-amber-200/15">
+                <div className="text-amber-200/60">{strings.sweaterRows}</div>
+                <div className="font-display text-sm text-amber-100">{sim.sweaterRows}/21</div>
+              </div>
+              <div className="p-2 rounded-md bg-black/35 border border-amber-200/15">
+                <div className="text-amber-200/60">{strings.harvestAction}</div>
+                <div className="font-display text-sm text-amber-100">{sim.totalHarvested}</div>
+              </div>
+              <div className="p-2 rounded-md bg-black/35 border border-amber-200/15">
+                <div className="text-amber-200/60">{strings.journal}</div>
+                <div className="font-display text-sm text-amber-100">{sim.diary.length}</div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            data-testid="ending-credits-roll"
+            className="p-2.5 rounded-md bg-black/40 border border-amber-200/20 text-left space-y-1.5"
+          >
+            {creditsEntries.map((c) => (
+              <div
+                key={c.role}
+                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 text-xs border-b border-amber-200/10 pb-1 last:border-b-0 last:pb-0"
+              >
+                <span className="font-display text-amber-200">{c.role}</span>
+                <span className="text-amber-50/75 text-[11px]">{c.note}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-amber-200/15">
+          <button
+            type="button"
+            data-testid="toggle-credits-btn"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setPage((p) => (p === 0 ? 1 : 0));
+            }}
+            className="df-btn rounded-md py-2 px-2 text-xs border border-amber-300/35 bg-black/35 text-amber-200 flex items-center justify-center gap-1"
+          >
+            {page === 0 ? (
+              <>
+                {strings.nextLabel}
+                <ChevronRight className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                <ChevronLeft className="w-3.5 h-3.5" />
+                {strings.backLabel}
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             data-start="true"
@@ -792,18 +1392,19 @@ export const EndingScreen: React.FC<{
               audioEngine.playStartChime();
               onPlayAgain();
             }}
-            className="df-btn df-btn-primary rounded-lg py-2.5 px-4 text-xs flex items-center justify-center gap-1.5"
+            className="df-btn df-btn-primary rounded-md py-2 px-2 text-xs flex items-center justify-center gap-1"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             {strings.playAgain}
           </button>
+
           <button
             type="button"
             onClick={() => {
               audioEngine.playUiClick();
               onOpenChapters();
             }}
-            className="df-btn rounded-lg py-2.5 px-4 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+            className="df-btn rounded-md py-2 px-2 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
           >
             {strings.chapterSelect}
           </button>
